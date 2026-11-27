@@ -7,5 +7,5 @@ export async function openGallery(page: Page, route = "/") {
     await page.getByRole("button", { name: "开始", exact: true }).click()
   }
   await expect(page.locator(".intro")).toHaveCount(0)
-  await expect(page.getByRole("region", { name: "塔罗牌画廊" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "二十四节气卡片画廊" })).toBeVisible()
 }

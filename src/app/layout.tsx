@@ -5,6 +5,7 @@ import {
   Noto_Serif_SC,
   Cinzel,
 } from "next/font/google"
+import { CARDS } from "@/data/solarTermCards"
 import "./globals.css"
 
 /* ===== 字体配置 ===== */
@@ -47,39 +48,39 @@ export const viewport: Viewport = {
 }
 
 /* ===== SEO / 社交元数据 ===== */
+const galleryTitle = "CyberTarot 二十四节气卡片画廊"
+const galleryDescription = "沿着春夏秋冬浏览二十四节气卡片，翻开牌面，欣赏每个节气的画面。"
+const coverCard = CARDS[0]
+const coverImage = {
+  url: coverCard.imagePath,
+  width: 1024,
+  height: 1536,
+  alt: `${coverCard.nameZh} · ${coverCard.sceneTitle}`,
+}
+
 export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL || "https://cybertarot.vercel.app",
   ),
   title: {
-    default: "CyberTarot 卡片画廊 — 78 张塔罗牌",
-    template: "%s — CyberTarot 卡片画廊",
+    default: galleryTitle,
+    template: `%s — ${galleryTitle}`,
   },
-  description:
-    "免登录浏览全部 78 张塔罗牌，欣赏完整牌面与中英文牌名。左右滑动，开启你的卡片漫游。",
-  keywords: ["塔罗牌画廊", "卡片画廊", "赛博朋克", "CyberTarot", "78 张塔罗牌"],
+  description: galleryDescription,
+  keywords: ["二十四节气", "节气卡片", "四季", "卡片画廊", "CyberTarot"],
   openGraph: {
-    title: "CyberTarot 卡片画廊 — 78 张塔罗牌",
-    description:
-      "免登录浏览全部 78 张塔罗牌，欣赏完整牌面与中英文牌名。左右滑动，开启你的卡片漫游。",
+    title: galleryTitle,
+    description: galleryDescription,
     type: "website",
     locale: "zh_CN",
     siteName: "CyberTarot",
-    images: [
-      {
-        url: "/assets/cards/major_00.webp",
-        width: 497,
-        height: 700,
-        alt: "CyberTarot 卡片画廊",
-      },
-    ],
+    images: [coverImage],
   },
   twitter: {
     card: "summary_large_image",
-    title: "CyberTarot 卡片画廊 — 78 张塔罗牌",
-    description:
-      "免登录浏览全部 78 张塔罗牌，欣赏完整牌面与中英文牌名。左右滑动，开启你的卡片漫游。",
-    images: ["/assets/cards/major_00.webp"],
+    title: galleryTitle,
+    description: galleryDescription,
+    images: [coverImage],
   },
   robots: {
     index: true,

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { HandLandmarker } from "@mediapipe/tasks-vision"
-import { getMirroredPalm, HandSwipeTracker } from "@/lib/handSwipe"
+import { getMirroredPalm, HandSwipeTracker, isInCenter } from "@/lib/handSwipe"
 import type { SwipeDirection, SwipeGuide, SwipeMode } from "@/lib/handSwipe"
 import { getPinchRatio, INITIAL_PINCH, PINCH_TRACKING_GRACE_MS, PinchTracker, samePinchTarget } from "@/lib/pinch"
 import type { PinchControls, PinchFeedback } from "@/lib/pinch"
@@ -56,6 +56,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
   const pinchControlsRef = useRef(pinchControls)
   const [status, setStatus] = useState<Status>("idle")
   const [guide, setGuide] = useState<SwipeGuide>("searching")
+  const [palmX, setPalmX] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pinch, setPinch] = useState<PinchFeedback>(INITIAL_PINCH)
 
@@ -78,6 +79,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
     setStatus("idle")
     setError(null)
     setPinch(INITIAL_PINCH)
+    setPalmX(null)
   }, [cleanup])
 
   useEffect(() => cleanup, [cleanup])
@@ -99,6 +101,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
     }
     sessionRef.current = session
     setGuide("searching")
+    setPalmX(null)
     setPinch(INITIAL_PINCH)
     setStatus("starting")
     const isCurrent = () => sessionRef.current === session
@@ -121,12 +124,14 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
       cleanup()
       setError(message)
       setStatus("error")
+      setPalmX(null)
       setPinch(INITIAL_PINCH)
     }
     const onPageHide = () => stop()
     const onVisibilityChange = () => {
       if (!document.hidden) return
       tracker.reset()
+      setPalmX(null)
       pinchTracker.reset()
       publishGuide()
     }
@@ -183,6 +188,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
         try {
           const controls = pinchControlsRef.current
           const context = controls?.getContext()
+          if (now - lastSample > PINCH_TRACKING_GRACE_MS) setPalmX(null)
           // Clear stale feedback even if a stopped video produces no new frames.
           if (now - lastSample > PINCH_TRACKING_GRACE_MS || (pinchTracker.feedback.phase === "holding"
             && context && (!context.settled || !samePinchTarget(context.target, pinchTracker.feedback.target)))) {
@@ -190,6 +196,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
           }
           if (document.hidden) {
             tracker.reset()
+            setPalmX(null)
             pinchTracker.reset()
           }
           else if (now - lastSample >= 1000 / 15 && video.readyState >= 2
@@ -199,6 +206,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
             const result = detector.detectForVideo(video, now)
             const points = result.landmarks[0]
             const palm = getMirroredPalm(points)
+            setPalmX(palm?.x ?? null)
             const direction = tracker.update(
               palm, now, video.videoWidth, video.videoHeight,
             )
@@ -210,7 +218,7 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
                 const confirmed = pinchTracker.update({
                   ratio: getPinchRatio(points, video.videoWidth, video.videoHeight), palm, time: now,
                   target: context.target,
-                  canStart: tracker.guide === "ready" && !!palm && palm.x >= 0.25 && palm.x <= 0.75 && context.settled,
+                  canStart: tracker.guide === "ready" && !!palm && isInCenter(palm.x) && context.settled,
                 })
                 if (confirmed) {
                   const latest = controls.getContext()
@@ -232,5 +240,5 @@ export function useHandSwipe(onSwipe: (direction: SwipeDirection) => void, swipe
     }
   }, [cleanup, stop])
 
-  return { videoRef, status, guide, error, pinch, start, stop }
+  return { videoRef, status, guide, palmX, error, pinch, start, stop }
 }

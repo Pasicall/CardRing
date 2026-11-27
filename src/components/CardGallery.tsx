@@ -2,17 +2,22 @@
 
 import Image from "next/image"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import type { KeyboardEvent } from "react"
-import { CARDS, SUIT_NAMES } from "@/data/cards"
+import type { CSSProperties, KeyboardEvent, PointerEvent } from "react"
+import { CARDS } from "@/data/solarTermCards"
+import type { SolarTermCard } from "@/data/solarTermCards"
 import { useHandSwipe } from "@/hooks/useHandSwipe"
 import type { SwipeDirection, SwipeGuide, SwipeMode } from "@/lib/handSwipe"
+import { CENTER_MIN_X, CENTER_MAX_X, isInCenter } from "@/lib/handSwipe"
 import CardRing, { PIXELS_PER_CARD, wrapCardIndex } from "./CardRing"
 import PinchProgress from "./PinchProgress"
+import SeasonBackground from "./SeasonBackground"
+import SeasonEffects from "./SeasonEffects"
 import { samePinchTarget } from "@/lib/pinch"
 import type { PinchContext, PinchTarget } from "@/lib/pinch"
 
 const SNAP_DURATION_MS = 240
 const WHEEL_IDLE_MS = 150
+const SEASON_SETTLE_MS = 200
 const NARROW_GALLERY_QUERY = "(max-width: 767px)"
 
 const gestureHints: Record<SwipeGuide, string> = {
@@ -20,19 +25,13 @@ const gestureHints: Record<SwipeGuide, string> = {
   centering: "已看到手，请移到画面中间",
   settling: "手已居中，请稍停一下",
   ready: "已就绪　← 左挥看下一张　·　右挥看上一张 →",
-  returning: "已切换一张，请回到挥手前的位置并停稳",
+  returning: "已切换一张，请回到画面中间并停稳",
   "repeat-pending-left": "已切换一张，继续向左移并停留可连翻",
   "repeat-pending-right": "已切换一张，继续向右移并停留可连翻",
   "holding-left": "保持在左侧即可连续看下一张",
   "holding-right": "保持在右侧即可连续看上一张",
   "repeating-left": "正在连续看下一张，手移回中间即可停止",
   "repeating-right": "正在连续看上一张，手移回中间即可停止",
-}
-
-function subscribeToGalleryWidth(onChange: () => void) {
-  const narrowScreen = window.matchMedia(NARROW_GALLERY_QUERY)
-  narrowScreen.addEventListener("change", onChange)
-  return () => narrowScreen.removeEventListener("change", onChange)
 }
 
 function isNarrowGallery() {
@@ -42,22 +41,78 @@ function isNarrowGallery() {
 export default function CardGallery() {
   const viewportRef = useRef<HTMLDivElement>(null)
   const modeButtonRef = useRef<HTMLButtonElement>(null)
+  const gestureButtonRef = useRef<HTMLButtonElement>(null)
   const focusModeButton = useRef(false)
   const positionRef = useRef(0)
   const targetRef = useRef(0)
   const frameRef = useRef<number | null>(null)
   const wheelTimerRef = useRef<number | null>(null)
+  const seasonTimerRef = useRef<number | null>(null)
   const draggingRef = useRef(false)
+  const scrubPointerRef = useRef<number | null>(null)
   const modeRef = useRef<"ring" | "detail">("ring")
   const interactionRevision = useRef(0)
   const [mode, setMode] = useState<"ring" | "detail">("ring")
   const [swipeMode, setSwipeMode] = useState<SwipeMode>("single")
+  const [gestureSettingsOpen, setGestureSettingsOpen] = useState(false)
   const [position, setPosition] = useState(0)
-  const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
-  const showBacks = mode === "ring" && !narrowGallery
-  const revealLabel = showBacks ? "翻开这张牌" : "查看大图"
   const currentIndex = wrapCardIndex(Math.round(position))
   const currentCard = CARDS[currentIndex]
+  const [displaySeason, setDisplaySeason] = useState(currentCard.season)
+  const displaySeasonRef = useRef(displaySeason)
+
+  const showSeason = useCallback((season: SolarTermCard["season"]) => {
+    displaySeasonRef.current = season
+    setDisplaySeason(season)
+  }, [])
+
+  const cancelSeasonCheck = useCallback(() => {
+    if (seasonTimerRef.current !== null) window.clearTimeout(seasonTimerRef.current)
+    seasonTimerRef.current = null
+  }, [])
+
+  const subscribeToGalleryWidth = useCallback((onChange: () => void) => {
+    const narrowScreen = window.matchMedia(NARROW_GALLERY_QUERY)
+    const onWidthChange = () => {
+      cancelSeasonCheck()
+      if (!narrowScreen.matches && modeRef.current === "ring") {
+        showSeason(CARDS[wrapCardIndex(Math.round(positionRef.current))].season)
+      }
+      onChange()
+    }
+    narrowScreen.addEventListener("change", onWidthChange)
+    return () => narrowScreen.removeEventListener("change", onWidthChange)
+  }, [cancelSeasonCheck, showSeason])
+  const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
+  const showBacks = mode === "ring" && !narrowGallery
+  const backgroundSeason = showBacks ? displaySeason : currentCard.season
+  const revealLabel = showBacks ? "翻开这张牌" : "查看大图"
+  const currentCardTitle = `${currentCard.nameZh} · ${currentCard.sceneTitle}`
+
+  const getPinchContext = useCallback((): PinchContext => ({
+    target: { view: modeRef.current, slot: Math.round(positionRef.current), revision: interactionRevision.current },
+    settled: !draggingRef.current && scrubPointerRef.current === null
+      && frameRef.current === null && wheelTimerRef.current === null
+      && Math.abs(positionRef.current - Math.round(positionRef.current)) < 0.0001
+      && Math.abs(positionRef.current - targetRef.current) < 0.0001,
+  }), [])
+
+  const checkSeason = useCallback(() => {
+    const { target, settled } = getPinchContext()
+    if (!viewportRef.current || !settled || target.view !== "ring" || isNarrowGallery()) return
+    const season = CARDS[wrapCardIndex(target.slot)].season
+    if (season === displaySeasonRef.current) return
+
+    cancelSeasonCheck()
+    seasonTimerRef.current = window.setTimeout(() => {
+      seasonTimerRef.current = null
+      const current = getPinchContext()
+      if (current.settled && current.target.view === "ring" && !isNarrowGallery()
+        && CARDS[wrapCardIndex(current.target.slot)].season === season) {
+        showSeason(season)
+      }
+    }, SEASON_SETTLE_MS)
+  }, [cancelSeasonCheck, getPinchContext, showSeason])
 
   const updatePosition = useCallback((next: number) => {
     positionRef.current = next
@@ -69,7 +124,8 @@ export default function CardGallery() {
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
     frameRef.current = null
     wheelTimerRef.current = null
-  }, [])
+    cancelSeasonCheck()
+  }, [cancelSeasonCheck])
 
   const goTo = useCallback((target: number, immediate = false) => {
     interactionRevision.current += 1
@@ -79,6 +135,7 @@ export default function CardGallery() {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
     if (immediate || reducedMotion.matches || from === target) {
       updatePosition(target)
+      checkSeason()
       return
     }
 
@@ -88,6 +145,7 @@ export default function CardGallery() {
       if (progress >= 1 || reducedMotion.matches) {
         frameRef.current = null
         updatePosition(target)
+        checkSeason()
         return
       }
 
@@ -96,7 +154,12 @@ export default function CardGallery() {
       frameRef.current = requestAnimationFrame(animate)
     }
     frameRef.current = requestAnimationFrame(animate)
-  }, [cancelMotion, updatePosition])
+  }, [cancelMotion, checkSeason, updatePosition])
+
+  function goToIndex(index: number, immediate = mode === "detail") {
+    const cycle = Math.round((targetRef.current - index) / CARDS.length)
+    goTo(index + cycle * CARDS.length, immediate)
+  }
 
   const step = useCallback((direction: -1 | 1) => {
     goTo(targetRef.current + direction, mode === "detail")
@@ -119,24 +182,44 @@ export default function CardGallery() {
   useEffect(() => cancelMotion, [cancelMotion])
 
   useEffect(() => {
+    const cancelScrub = () => {
+      if (scrubPointerRef.current === null) return
+      scrubPointerRef.current = null
+      checkSeason()
+    }
+    const finishScrub = (event: globalThis.PointerEvent) => {
+      if (scrubPointerRef.current === event.pointerId) cancelScrub()
+    }
+    window.addEventListener("pointerup", finishScrub, true)
+    window.addEventListener("pointercancel", finishScrub, true)
+    window.addEventListener("blur", cancelScrub)
+    return () => {
+      window.removeEventListener("pointerup", finishScrub, true)
+      window.removeEventListener("pointercancel", finishScrub, true)
+      window.removeEventListener("blur", cancelScrub)
+    }
+  }, [checkSeason])
+
+  function startScrub(event: PointerEvent<HTMLInputElement>) {
+    if (!event.isPrimary || event.button !== 0) return
+    scrubPointerRef.current = event.pointerId
+    goTo(Math.round(positionRef.current), true)
+  }
+
+  useEffect(() => {
     if (!focusModeButton.current) return
     focusModeButton.current = false
     modeButtonRef.current?.focus()
   }, [mode])
 
   const changeMode = useCallback((next: "ring" | "detail") => {
-    goTo(Math.round(positionRef.current), true)
+    const slot = Math.round(positionRef.current)
     modeRef.current = next
+    if (next === "ring" && !isNarrowGallery()) showSeason(CARDS[wrapCardIndex(slot)].season)
+    goTo(slot, true)
     focusModeButton.current = true
     setMode(next)
-  }, [goTo])
-
-  const getPinchContext = useCallback((): PinchContext => ({
-    target: { view: modeRef.current, slot: Math.round(positionRef.current), revision: interactionRevision.current },
-    settled: !draggingRef.current && frameRef.current === null && wheelTimerRef.current === null
-      && Math.abs(positionRef.current - Math.round(positionRef.current)) < 0.0001
-      && Math.abs(positionRef.current - targetRef.current) < 0.0001,
-  }), [])
+  }, [goTo, showSeason])
 
   const confirmPinch = useCallback((target: PinchTarget) => {
     const current = getPinchContext()
@@ -147,21 +230,35 @@ export default function CardGallery() {
 
   const onRingInteraction = useCallback((active: boolean) => {
     draggingRef.current = active
-    if (active) interactionRevision.current += 1
-  }, [])
+    if (active) {
+      interactionRevision.current += 1
+      cancelSeasonCheck()
+    } else {
+      checkSeason()
+    }
+  }, [cancelSeasonCheck, checkSeason])
 
   const onSwipe = useCallback((direction: SwipeDirection) => {
-    step(direction === "left" ? 1 : -1)
+    if (scrubPointerRef.current === null) step(direction === "left" ? 1 : -1)
   }, [step])
-  const { videoRef, status: gestureStatus, guide, error: gestureError, pinch, start, stop } = useHandSwipe(onSwipe, swipeMode, pinchControls)
+  const { videoRef, status: gestureStatus, guide, palmX, error: gestureError, pinch, start, stop } = useHandSwipe(onSwipe, swipeMode, pinchControls)
   const gestureEnabled = gestureStatus === "starting" || gestureStatus === "running"
   const pinchProgress = gestureStatus === "running" && pinch.phase === "holding"
     && pinch.target?.view === mode && pinch.target.slot === Math.round(position) ? pinch.progress : null
-  const gestureHint = pinch.phase === "locked" ? "松开两指，再捏一次可切换牌环与大图"
+  const centerHint = (guide === "centering" || guide === "returning" || guide === "ready") && palmX != null && !isInCenter(palmX)
+    ? (palmX < CENTER_MIN_X ? "向右移到中间" : "向左移到中间") : null
+  const gestureHint = centerHint ?? (pinch.phase === "locked" ? "松开两指，再捏一次可切换牌环与大图"
     : pinchProgress !== null ? (mode === "ring" ? "保持轻捏，正在翻开这张牌" : "保持轻捏，正在返回牌环")
       : guide === "ready" && pinch.phase === "waiting-open" ? "先松开两指，再轻捏确认"
         : guide === "ready" ? (mode === "ring" ? "左右挥手选牌，拇指与食指轻捏翻开" : "左右挥手选牌，再次轻捏，返回牌环")
-          : gestureHints[guide]
+          : gestureHints[guide])
+  const keyboardHint = mode === "ring"
+    ? `← → 选牌 · Enter ${revealLabel}`
+    : "← → 换牌 · Esc 返回牌环"
+  const footerHint = gestureStatus === "starting" ? "正在开启摄像头与加载模型…"
+    : gestureStatus === "running" ? gestureHint
+      : narrowGallery && mode === "ring" ? "左右滑动选牌"
+        : keyboardHint
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px) and (any-pointer: fine)")
@@ -185,8 +282,9 @@ export default function CardGallery() {
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
-    // Let native radio arrow keys select the gesture mode without changing cards.
-    if (event.key !== "Escape" && event.target instanceof HTMLInputElement && event.target.type === "radio") return
+    // Leave navigation keys on the slider and mode options to the browser.
+    if (event.key !== "Escape" && event.target instanceof HTMLInputElement
+      && (event.target.type === "range" || event.target.type === "radio")) return
 
     switch (event.key) {
       case "ArrowLeft":
@@ -195,13 +293,10 @@ export default function CardGallery() {
         step(event.key === "ArrowLeft" ? -1 : 1)
         break
       case "Home":
-      case "End": {
+      case "End":
         event.preventDefault()
-        const index = event.key === "Home" ? 0 : CARDS.length - 1
-        const cycle = Math.round((targetRef.current - index) / CARDS.length)
-        goTo(index + cycle * CARDS.length, mode === "detail")
+        goToIndex(event.key === "Home" ? 0 : CARDS.length - 1)
         break
-      }
       case "Enter":
         if (mode === "ring" && viewportRef.current?.contains(event.target as Node)) {
           event.preventDefault()
@@ -209,7 +304,11 @@ export default function CardGallery() {
         }
         break
       case "Escape":
-        if (mode === "detail") {
+        if (gestureSettingsOpen) {
+          event.preventDefault()
+          setGestureSettingsOpen(false)
+          gestureButtonRef.current?.focus()
+        } else if (mode === "detail") {
           event.preventDefault()
           changeMode("ring")
         }
@@ -219,12 +318,13 @@ export default function CardGallery() {
 
   return (
     <main className="card-gallery" aria-labelledby="gallery-title" onKeyDown={handleKeyDown}>
+      <SeasonBackground season={backgroundSeason} />
       <header className="gallery-header">
-        <div>
+        {/* <div className="gallery-heading">
           <p className="gallery-brand">CYBER TAROT</p>
           <h1 id="gallery-title">卡片画廊</h1>
-        </div>
-        <p className="gallery-collection">78 张牌 · 一场漫游</p>
+        </div> */}
+        {/* <p className="gallery-collection">{CARDS.length} 张牌</p> */}
       </header>
 
       <div
@@ -233,10 +333,11 @@ export default function CardGallery() {
         className="gallery-viewport"
         role="region"
         aria-roledescription="轮播"
-        aria-label="塔罗牌画廊"
+        aria-label="二十四节气卡片画廊"
         aria-describedby="gallery-hint"
         tabIndex={0}
       >
+        <SeasonEffects season={displaySeason} visible={showBacks} />
         <figure className="gallery-slide">
           {mode === "ring" ? (
             <CardRing
@@ -254,7 +355,7 @@ export default function CardGallery() {
               <Image
                 key={currentCard.id}
                 src={currentCard.imagePath}
-                alt={`${currentCard.nameZh} / ${currentCard.nameEn}`}
+                alt={currentCardTitle}
                 fill
                 sizes="(max-width: 640px) calc(100vw - 40px), 600px"
                 className="gallery-image"
@@ -265,29 +366,41 @@ export default function CardGallery() {
           )}
           {!showBacks && (
             <figcaption className="gallery-caption">
-              <p className="gallery-suit">{SUIT_NAMES[currentCard.suit]}</p>
+              <p className="gallery-season">{currentCard.season}</p>
               <h2>{currentCard.nameZh}</h2>
-              <p className="gallery-name-en" lang="en">{currentCard.nameEn}</p>
+              <p className="gallery-scene-title" lang="zh-CN">{currentCard.sceneTitle}</p>
             </figcaption>
           )}
         </figure>
       </div>
 
       <footer className="gallery-footer">
+        <div
+          className="gallery-deck-track"
+          style={{
+            "--deck-length": CARDS.length,
+            "--deck-progress": `${currentIndex / (CARDS.length - 1) * 100}%`,
+          } as CSSProperties}
+        >
+          <input
+            className="gallery-deck-slider"
+            type="range"
+            min={1}
+            max={CARDS.length}
+            step={1}
+            value={currentIndex + 1}
+            aria-label="跳转到牌组位置"
+            aria-valuetext={`第 ${currentIndex + 1} 张，共 ${CARDS.length} 张`}
+            aria-controls="gallery-viewport"
+            onPointerDown={startScrub}
+            onChange={(event) => goToIndex(event.currentTarget.valueAsNumber - 1, true)}
+          />
+        </div>
         <div className="gallery-actions">
           <div className="gallery-main-controls">
-            <nav className="gallery-controls" aria-label="卡片翻页">
-              <button type="button" aria-controls="gallery-viewport" onClick={() => step(-1)}>
-                <span className="gallery-arrow" aria-hidden="true">←</span> 上一张
-              </button>
-              <p className="gallery-position" role="status" aria-live="polite" aria-atomic="true">
-                {!showBacks && <span className="sr-only">{currentCard.nameZh} / {currentCard.nameEn}，</span>}
-                {currentIndex + 1} <span className="gallery-count-total">/ {CARDS.length}</span>
-              </p>
-              <button type="button" aria-controls="gallery-viewport" onClick={() => step(1)}>
-                下一张 <span className="gallery-arrow" aria-hidden="true">→</span>
-              </button>
-            </nav>
+            <button type="button" className="gallery-arrow" aria-label="上一张" aria-controls="gallery-viewport" onClick={() => step(-1)}>
+              <span aria-hidden="true">←</span>
+            </button>
             <button
               type="button"
               ref={modeButtonRef}
@@ -299,20 +412,39 @@ export default function CardGallery() {
               {mode === "ring" ? revealLabel : "返回牌环"}
               {mode === "detail" && pinchProgress !== null && <PinchProgress progress={pinchProgress} />}
             </button>
+            <button type="button" className="gallery-arrow" aria-label="下一张" aria-controls="gallery-viewport" onClick={() => step(1)}>
+              <span aria-hidden="true">→</span>
+            </button>
           </div>
+          <p className="gallery-position" role="status" aria-live="polite" aria-atomic="true">
+            {!showBacks && <span className="sr-only">{currentCardTitle}，</span>}
+            {currentIndex + 1} <span className="gallery-count-total">/ {CARDS.length}</span>
+          </p>
           <div className="gallery-gesture">
-            <div className="gallery-gesture-controls">
+            <button
+              ref={gestureButtonRef}
+              type="button"
+              className="gallery-gesture-toggle"
+              aria-expanded={gestureSettingsOpen}
+              aria-controls="gallery-gesture-panel"
+              data-running={gestureStatus === "running" || undefined}
+              onClick={() => setGestureSettingsOpen((open) => !open)}
+            >
+              手势设置
+              <span className="gesture-chevron" aria-hidden="true" />
+            </button>
+            <div id="gallery-gesture-panel" className="gallery-gesture-panel" hidden={!gestureSettingsOpen}>
               <button
                 type="button"
-                className="gallery-gesture-toggle"
+                className="gallery-camera-button"
                 aria-pressed={gestureEnabled}
-                aria-describedby="gesture-hint"
+                aria-describedby={!gestureEnabled ? "gallery-camera-privacy" : undefined}
                 onClick={() => { if (gestureEnabled) stop(); else void start() }}
               >
-                <span className="gesture-indicator" aria-hidden="true" />
-                {gestureStatus === "starting" ? "取消开启手势" : gestureEnabled ? "关闭手势翻页" : "开启手势翻页"}
+                {gestureStatus === "starting" ? "取消开启" : gestureEnabled ? "关闭摄像头" : "开启摄像头"}
               </button>
-              <fieldset className="gesture-modes" role="radiogroup">
+              {!gestureEnabled && <p id="gallery-camera-privacy" className="gallery-camera-privacy">画面仅在本机处理</p>}
+              {gestureStatus === "running" && <fieldset className="gesture-modes" role="radiogroup">
                 <legend className="sr-only">手势翻页方式</legend>
                 {([{ value: "single", label: "单次翻页" }, { value: "repeat", label: "停留连翻" }] as const).map((option) => (
                   <label key={option.value} className="gesture-mode-option">
@@ -326,21 +458,22 @@ export default function CardGallery() {
                     {option.label}
                   </label>
                 ))}
-              </fieldset>
+              </fieldset>}
+              {gestureError && gestureSettingsOpen && <p className="gallery-gesture-error" role="alert">{gestureError}</p>}
             </div>
           </div>
         </div>
-        <p id="gallery-hint" className="gallery-hint">
-          {mode === "ring" ? `左右滑动或按方向键选牌 · Enter ${revealLabel}` : "方向键切换 · Esc 返回牌环"}
+        {gestureStatus === "running" && (
+          <div className="gesture-center-track" aria-hidden="true">
+            <span className="gesture-center-band" style={{ left: `${CENTER_MIN_X * 100}%`, width: `${(CENTER_MAX_X - CENTER_MIN_X) * 100}%` }} />
+            {palmX != null && <span className="gesture-palm-dot" data-centered={isInCenter(palmX)} style={{ left: `${Math.max(0, Math.min(1, palmX)) * 100}%` }} />}
+          </div>
+        )}
+        <p id="gallery-hint" className="gallery-hint" aria-live="polite" aria-atomic="true">
+          {gestureError && !gestureSettingsOpen
+            ? <span className="gallery-gesture-error" role="alert">{gestureError}</span>
+            : footerHint}
         </p>
-        <div className="gallery-gesture gallery-gesture-help">
-          <p id="gesture-hint" aria-live="polite" aria-atomic="true" data-ready={gestureStatus === "running" && guide === "ready"}>
-            {gestureStatus === "starting" ? "正在开启摄像头与加载模型，可随时取消…"
-              : gestureStatus === "running" ? gestureHint
-                : "开启后用摄像头挥手翻页 · 画面仅在本机处理"}
-          </p>
-          {gestureError && <p className="gallery-gesture-error" role="alert">{gestureError}</p>}
-        </div>
         <video ref={videoRef} className="gesture-video" muted playsInline aria-hidden="true" />
       </footer>
     </main>

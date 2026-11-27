@@ -1,25 +1,27 @@
 "use client"
 
 import Image from "next/image"
-import { useMemo } from "react"
+import { useState } from "react"
 import type { CSSProperties } from "react"
-import { CARDS } from "@/data/cards"
+import { CARDS } from "@/data/solarTermCards"
 
 
-type IntroCard = {
+type IntroCardLayout = {
   id: string
   src: string
   tx: string
   ty: string
+  centerOffset: number
   rot: number
-  scale: number
   slotX: number
   slotY: number
   slotScale: number
+  dropDelay: string
   flyDelay: string
 }
 
-const CARD_BACK = "/assets/cards/card_back.webp"
+const COLUMNS = 6
+const ROWS = 4
 const RING_SLOTS = 17
 
 function seeded(index: number, salt: number) {
@@ -38,24 +40,28 @@ function ringSlot(index: number) {
   }
 }
 
-function generateCards(): IntroCard[] {
+function generateCards(): IntroCardLayout[] {
   return CARDS.map((card, index) => {
-    const front = seeded(index, 1) < 0.55
-    const slot = ringSlot(index % RING_SLOTS)
+    const column = index % COLUMNS
+    const row = Math.floor(index / COLUMNS)
+    const x = column + 0.5 - COLUMNS / 2
+    const y = row + 0.5 - ROWS / 2
+    const besideTitle = Math.abs(y) === 0.5 && Math.abs(x) < 2
     return {
       id: card.id,
-      src: front ? card.imagePath : CARD_BACK,
-      tx: `${(seeded(index, 2) * 88 - 44).toFixed(1)}vw`,
-      ty: `${(seeded(index, 3) * 84 - 42).toFixed(1)}vh`,
-      rot: seeded(index, 4) * 300 - 150,
-      scale: 0.85 + seeded(index, 5) * 0.3,
-      slotX: slot.slotX,
-      slotY: slot.slotY,
-      slotScale: slot.slotScale,
+      src: card.imagePath,
+      tx: `${(x / COLUMNS * 100 + (seeded(index, 2) - 0.5) * 2).toFixed(1)}vw`,
+      ty: `${(y / ROWS * 100 + (seeded(index, 3) - 0.5) * 2).toFixed(1)}vh`,
+      centerOffset: besideTitle ? Math.sign(x) * (Math.abs(x) === 0.5 ? 0.72 : 0.12) : 0,
+      rot: seeded(index, 4) * 24 - 12,
+      ...ringSlot(index % RING_SLOTS),
+      dropDelay: `${index === 0 ? 0 : row * 90 + Math.round(seeded(index, 5) * 120)}ms`,
       flyDelay: `${index * 7}ms`,
     }
   })
 }
+
+const introCards = generateCards()
 
 export type SlotTarget = { x: number; y: number; w: number; h: number }
 
@@ -85,10 +91,57 @@ function computeExit(
   }
 }
 
-export default function IntroScreen({ onStart, exiting, canStart, targets, baseWidth }: IntroScreenProps) {
-  const cards = useMemo(() => generateCards(), [])
-  const hasTargets = targets.length > 0
+function IntroCard({ card, exit, firstRow }: {
+  card: IntroCardLayout
+  exit: ReturnType<typeof computeExit> | null
+  firstRow: boolean
+}) {
+  const [stage, setStage] = useState<"loading" | "dropping" | "landed">("loading")
 
+  const style: CSSProperties & Record<`--${string}`, string | number> = {
+    "--tx": card.tx,
+    "--ty": card.ty,
+    "--center-offset": card.centerOffset,
+    "--rot": `${card.rot.toFixed(2)}deg`,
+    "--drop-delay": card.dropDelay,
+    "--fly-delay": card.flyDelay,
+    ...(exit ? {
+      "--exit-tx": exit.tx,
+      "--exit-ty": exit.ty,
+      "--exit-sc": exit.sc,
+    } : {
+      "--slot-x": card.slotX.toFixed(4),
+      "--slot-y": card.slotY.toFixed(4),
+      "--slot-sc": card.slotScale.toFixed(4),
+    }),
+  }
+
+  return (
+    <div className="intro-card" style={style} data-landed={stage === "landed" || undefined}>
+      <div
+        className="intro-card-drop"
+        data-ready={stage !== "loading" || undefined}
+        onAnimationEnd={() => setStage("landed")}
+      >
+        <Image
+          src={card.src}
+          alt=""
+          fill
+          sizes="(max-width: 767px) clamp(34px, 12vw, 84px), clamp(104px, 10vw, 180px)"
+          loading="eager"
+          fetchPriority={firstRow ? "high" : undefined}
+          className="intro-card-image"
+          draggable={false}
+          onLoad={() => {
+            if (stage === "loading") setStage("dropping")
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
+export default function IntroScreen({ onStart, exiting, canStart, targets, baseWidth }: IntroScreenProps) {
   return (
     <div
       className={`intro${exiting ? " intro--exiting" : ""}`}
@@ -97,46 +150,19 @@ export default function IntroScreen({ onStart, exiting, canStart, targets, baseW
       <div className="intro-ring-track" aria-hidden="true" />
 
       <div className="intro-cards" aria-hidden="true">
-        {cards.map((card, index) => {
-          const exit = exiting && hasTargets ? computeExit(index, targets, baseWidth) : null
-          return (
-            <div
-              key={card.id}
-              className="intro-card"
-              style={{
-                "--tx": card.tx,
-                "--ty": card.ty,
-                "--rot": `${card.rot.toFixed(2)}deg`,
-                "--sc": card.scale.toFixed(4),
-                "--fly-delay": card.flyDelay,
-                ...(exit ? {
-                  "--exit-tx": exit.tx,
-                  "--exit-ty": exit.ty,
-                  "--exit-sc": exit.sc,
-                } : {
-                  "--slot-x": card.slotX.toFixed(4),
-                  "--slot-y": card.slotY.toFixed(4),
-                  "--slot-sc": card.slotScale.toFixed(4),
-                }),
-              } as unknown as CSSProperties}
-            >
-              <Image
-                src={exiting ? CARD_BACK : card.src}
-                alt=""
-                fill
-                sizes="(max-width: 640px) 12vw, 88px"
-                className="intro-card-image"
-                draggable={false}
-              />
-            </div>
-          )
-        })}
+        {introCards.map((card, index) => (
+          <IntroCard
+            key={card.id}
+            card={card}
+            exit={exiting && targets.length > 0 ? computeExit(index, targets, baseWidth) : null}
+            firstRow={index < COLUMNS}
+          />
+        ))}
       </div>
 
       <div className="intro-foreground">
-        <p className="intro-brand">CYBER TAROT 2077</p>
-        <h1 className="intro-title">赛博占卜师</h1>
-        <p className="intro-sub">78 张塔罗 · 一场漫游</p>
+        <h1 className="intro-title">廿四有声</h1>
+        <p className="intro-sub">二十四节气 · 四季漫游</p>
         <button type="button" className="intro-start" disabled={!canStart} onClick={onStart}>
           开始
         </button>

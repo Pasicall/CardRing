@@ -418,3 +418,25 @@ test("确认前再次复核目标，目标变动时取消回调", async () => {
   expect(onConfirm).not.toHaveBeenCalled()
   expect(result.current.pinch.phase).toBe("waiting-open")
 })
+
+test.each([0.35, 0.65])("捏合使用固定中央带，边界 x=%s 可确认", async (x) => {
+  const { video, result, onConfirm } = await startPinch()
+  // Move outside first so the swipe tracker requires a fresh centered dwell.
+  sampleFrame(video, 350, x, true, 0.6)
+  for (const time of [420, 490]) sampleFrame(video, time, x, true, 0.6)
+  expect(result.current.guide).toBe("ready")
+  for (const time of [560, 630, 700, 770, 840]) sampleFrame(video, time, x, true, 0.2)
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+  sampleFrame(video, 910, null, true, 0.2)
+  expect(result.current.palmX).toBeNull()
+})
+
+test.each([0.27, 0.73])("中央带外 x=%s 捏合不揭牌，回到 50% 张开再捏可确认", async (x) => {
+  const { video, onConfirm } = await startPinch()
+  for (const time of [350, 420, 490]) sampleFrame(video, time, x, true, 0.6)
+  for (const time of [560, 630, 700, 770, 840]) sampleFrame(video, time, x, true, 0.2)
+  expect(onConfirm).not.toHaveBeenCalled()
+  for (const time of [910, 980, 1050]) sampleFrame(video, time, 0.5, true, 0.6)
+  for (const time of [1120, 1190, 1260, 1330, 1400]) sampleFrame(video, time, 0.5, true, 0.2)
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+})

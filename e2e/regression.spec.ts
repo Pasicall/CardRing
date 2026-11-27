@@ -1,33 +1,64 @@
 import { expect, test } from "@playwright/test"
 import type { Locator } from "@playwright/test"
-import { CARDS } from "../src/data/cards"
+import { CARDS } from "../src/data/solarTermCards"
 import { openGallery } from "./gallery"
 
 function frontCard(ring: Locator) {
   return ring.locator("[aria-current='true']")
 }
 
-test("首页先展示开场，点击开始后散牌收拢并进入牌环", async ({ page, isMobile }) => {
-  const errors: string[] = []
-  page.on("pageerror", (error) => errors.push(error.message))
-  page.on("console", (message) => {
-    if (message.type() === "error" && /hydrat/i.test(message.text())) errors.push(message.text())
+async function cardAsset(image: Locator) {
+  return image.evaluate((element: HTMLImageElement) => new URL(element.src).searchParams.get("url"))
+}
+
+for (const startWhileDropping of [true, false]) {
+  test(`首页${startWhileDropping ? "落牌中" : "落定后"}点击开始只进入一次画廊`, async ({ page, isMobile }) => {
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    page.on("console", (message) => {
+      if (message.type() === "error" && /hydrat/i.test(message.text())) errors.push(message.text())
+    })
+    await page.emulateMedia({ reducedMotion: "no-preference" })
+    if (!isMobile) {
+      await page.setViewportSize(startWhileDropping ? { width: 1366, height: 768 } : { width: 1920, height: 1080 })
+    }
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    const intro = page.locator(".intro")
+    const introImages = intro.locator(".intro-card img")
+    const landedCards = intro.locator(".intro-card[data-landed]")
+    const droppingCards = intro.locator(".intro-card:not([data-landed]) .intro-card-drop[data-ready]")
+    const gallery = page.getByRole("region", { name: "二十四节气卡片画廊" })
+    const start = page.getByRole("button", { name: "开始", exact: true })
+    const fronts = CARDS.map((card) => card.imagePath)
+    const readIntroAssets = () => introImages.evaluateAll((images: HTMLImageElement[]) => (
+      images.map((image) => new URL(image.src).searchParams.get("url"))
+    ))
+
+    await expect(page.getByText("二十四节气 · 四季漫游")).toBeVisible()
+    expect(await readIntroAssets()).toEqual(fronts)
+    await expect(start).toBeEnabled()
+    await expect(gallery).toHaveCount(0)
+    if (startWhileDropping) {
+      await expect(droppingCards.first()).toBeAttached()
+    } else {
+      await expect(landedCards).toHaveCount(CARDS.length)
+    }
+    await start.click()
+    await expect(intro).toHaveClass("intro intro--exiting")
+    if (startWhileDropping) {
+      await expect(droppingCards.first()).toHaveCSS("animation-play-state", "paused")
+    } else {
+      await expect(landedCards.first()).toHaveAttribute("style", /--exit-tx:/)
+    }
+    expect(await readIntroAssets()).toEqual(fronts)
+    await expect(intro).toHaveCount(0)
+    await expect(gallery).toHaveCount(1)
+    const front = frontCard(gallery.locator(".card-ring"))
+    await expect(front).toHaveAccessibleName(isMobile ? "查看大图：立春 · 掀帘见青" : "翻开第 1 张")
+    await expect.poll(() => cardAsset(front.locator("img"))).toBe(isMobile ? CARDS[0].imagePath : CARDS[0].backImagePath)
+    expect(errors).toEqual([])
   })
-  await page.emulateMedia({ reducedMotion: "no-preference" })
-  await page.goto("/")
-  const intro = page.locator(".intro")
-  const gallery = page.getByRole("region", { name: "塔罗牌画廊" })
-  await expect(intro.locator(".intro-card")).toHaveCount(CARDS.length)
-  await expect(gallery).toHaveCount(0)
-  await page.getByRole("button", { name: "开始", exact: true }).click()
-  await expect(intro).toHaveClass("intro intro--exiting")
-  await expect(intro.locator(".intro-card").first()).toHaveAttribute("style", /--exit-tx:/)
-  await expect(intro).toHaveCount(0)
-  await expect(frontCard(gallery.locator(".card-ring"))).toHaveAccessibleName(
-    isMobile ? "查看大图：愚人 / The Fool" : "翻开第 1 张",
-  )
-  expect(errors).toEqual([])
-})
+}
 
 async function expectSnapped(ring: Locator) {
   await expect.poll(() => frontCard(ring).evaluate(
@@ -45,81 +76,129 @@ test("触控板横滑吸附，确认后显示对应大图", async ({ page, isMob
   const ring = page.locator(".card-ring")
   const position = page.getByRole("status")
   await expect(frontCard(ring)).toHaveAccessibleName("翻开第 1 张")
-  await expect(position).toHaveText("1 / 78")
+  await expect(position).toHaveText("1 / 24")
   await ring.hover()
   await page.mouse.wheel(160, 240)
-  await expect(position).toContainText("1 / 78")
+  await expect(position).toContainText("1 / 24")
 
   await page.mouse.wheel(155, 0)
-  await expect(position).toHaveText("3 / 78")
+  await expect(position).toHaveText("3 / 24")
   await expectSnapped(ring)
   await expect(frontCard(ring)).toHaveAccessibleName("翻开第 3 张")
-  await expect(ring.locator("img[src*='card_back.webp']")).toHaveCount(17)
-  await expect(frontCard(ring)).toBeInViewport({ ratio: 1 })
+  await expect(ring.locator("img")).toHaveCount(13)
+  await expect.poll(() => cardAsset(frontCard(ring).locator("img"))).toBe(CARDS[2].backImagePath)
+  const bounds = (await frontCard(ring).boundingBox())!
+  const viewportSize = page.viewportSize()!
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.y).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewportSize.width)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewportSize.height)
   await expect(frontCard(ring)).toHaveCSS("outline-style", "solid")
-  await expect(page.getByRole("heading", { name: "女祭司", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "惊蛰", exact: true })).toHaveCount(0)
   await expect(page.locator(".gallery-artwork")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("gallery-ring.png") })
 
   await page.getByRole("button", { name: "翻开这张牌" }).click()
-  const artwork = page.getByRole("img", { name: "女祭司 / The High Priestess" })
+  const artwork = page.getByRole("img", { name: "惊蛰 · 檐下初雷" })
   await expect(artwork).toBeVisible()
-  await expect(page.getByRole("heading", { name: "女祭司", exact: true })).toBeVisible()
-  await expect(position).toHaveText("女祭司 / The High Priestess，3 / 78")
+  await expect(page.getByRole("heading", { name: "惊蛰", exact: true })).toBeVisible()
+  await expect(position).toHaveText("惊蛰 · 檐下初雷，3 / 24")
   await artwork.evaluate((image: HTMLImageElement) => image.decode())
   await page.screenshot({ path: testInfo.outputPath("gallery-reveal.png") })
 
   await page.getByRole("button", { name: /上一张/ }).click()
-  await expect(page.getByRole("img", { name: "魔术师 / The Magician" })).toBeVisible()
+  await expect(page.getByRole("img", { name: "雨水 · 桥头借伞" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: "翻开这张牌" })).toBeFocused()
   await expect(frontCard(ring)).toHaveAccessibleName("翻开第 2 张")
-  await expect(position).toHaveText("2 / 78")
+  await expect(position).toHaveText("2 / 24")
   await expectSnapped(ring)
   expect(apiRequests).toEqual([])
 })
 
-test("桌面与手机可连续选中 78 张牌并双向衔接", async ({ page, isMobile }) => {
+test("桌面与手机可连续选中 24 张牌并双向衔接", async ({ page, isMobile }) => {
   test.setTimeout(90_000)
   await page.emulateMedia({ reducedMotion: "reduce" })
   await openGallery(page)
-  const viewport = page.getByRole("region", { name: "塔罗牌画廊" })
+  const viewport = page.getByRole("region", { name: "二十四节气卡片画廊" })
   const ring = page.locator(".card-ring")
   const position = page.getByRole("status")
-  await expect(ring.locator("img")).toHaveCount(isMobile ? 5 : 17)
+  await expect(ring.locator("img")).toHaveCount(isMobile ? 5 : 13)
   await viewport.focus()
   await page.keyboard.press("ArrowLeft")
-  await expect(position).toContainText("78 / 78")
+  await expect(position).toContainText("24 / 24")
   await page.keyboard.press("ArrowRight")
 
   for (const [index, card] of CARDS.entries()) {
-    await expect(position).toContainText(new RegExp(`(^|，)${index + 1} / 78$`))
+    await expect(position).toContainText(new RegExp(`(^|，)${index + 1} / 24$`))
     await expect(frontCard(ring)).toHaveAccessibleName(
-      isMobile ? `查看大图：${card.nameZh} / ${card.nameEn}` : `翻开第 ${index + 1} 张`,
+      isMobile ? `查看大图：${card.nameZh} · ${card.sceneTitle}` : `翻开第 ${index + 1} 张`,
     )
     const thumbnail = frontCard(ring).locator("img")
-    await expect(thumbnail).toHaveAttribute("src", new RegExp(isMobile ? card.id : "card_back"))
+    await expect.poll(() => cardAsset(thumbnail)).toBe(isMobile ? card.imagePath : card.backImagePath)
     await expect.poll(() => thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
     await page.keyboard.press("ArrowRight")
   }
 
-  await expect(position).toContainText("1 / 78")
+  await expect(position).toContainText("1 / 24")
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("img", { name: "愚人 / The Fool" })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "愚人", exact: true })).toBeVisible()
+  await expect(page.getByRole("img", { name: "立春 · 掀帘见青" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "立春", exact: true })).toBeVisible()
   await page.keyboard.press("Escape")
-  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("End")
   await page.setViewportSize({ width: 844, height: 390 })
-  await expect(ring.locator("img[src*='card_back.webp']")).toHaveCount(17)
-  await expect(position).toHaveText("78 / 78")
+  await expect(ring.locator("img")).toHaveCount(13)
+  await expect(position).toHaveText("24 / 24")
   await expectSnapped(ring)
 
   const lastCard = CARDS.at(-1)!
+  await expect.poll(() => cardAsset(frontCard(ring).locator("img"))).toBe(lastCard.backImagePath)
   await page.keyboard.press("Enter")
-  const image = page.getByRole("img", { name: `${lastCard.nameZh} / ${lastCard.nameEn}`, exact: true })
+  const image = page.getByRole("img", { name: `${lastCard.nameZh} · ${lastCard.sceneTitle}`, exact: true })
+  await expect.poll(() => cardAsset(image)).toBe(lastCard.imagePath)
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => (
     element.complete && element.naturalWidth > 0
   ))).toBe(true)
+  await page.keyboard.press("ArrowRight")
+  await expect(page.getByRole("img", { name: "立春 · 掀帘见青" })).toBeVisible()
+  await expect(position).toHaveText("立春 · 掀帘见青，1 / 24")
+})
+
+test("桌面进度轨即时定位，滑块快捷键只生效一次", async ({ page, isMobile }) => {
+  test.skip(isMobile, "进度轨仅显示在桌面端")
+  await openGallery(page)
+  const slider = page.getByRole("slider", { name: "跳转到牌组位置" })
+  const ring = page.locator(".card-ring")
+  const position = page.getByRole("status")
+
+  const box = (await slider.boundingBox())!
+  const y = box.y + box.height / 2
+  const thumbRadius = 7
+  const x = (value: number) => box.x + thumbRadius
+    + (value - 1) * (box.width - 2 * thumbRadius) / (CARDS.length - 1)
+  await page.mouse.click(x(20), y)
+  await expect(slider).toHaveValue("20")
+  await page.mouse.move(x(20), y)
+  await page.mouse.down()
+  await page.mouse.move(x(14), y, { steps: 8 })
+  await expect(slider).toHaveValue("14")
+  await expect(position).toHaveText("14 / 24")
+  await expect(frontCard(ring)).toHaveAccessibleName("翻开第 14 张")
+  await expectSnapped(ring)
+  await page.mouse.up()
+
+  await slider.press("ArrowRight")
+  await expect(slider).toHaveValue("15")
+  await slider.press("End")
+  await expect(position).toHaveText("24 / 24")
+  await slider.press("Home")
+  await expect(position).toHaveText("1 / 24")
+  await slider.fill("14")
+  await page.getByRole("button", { name: "翻开这张牌" }).click()
+  const card = CARDS[13]
+  await expect(page.getByRole("img", { name: `${card.nameZh} · ${card.sceneTitle}` })).toBeVisible()
+  await page.getByRole("button", { name: "下一张" }).click()
+  await expect(slider).toHaveValue("15")
 })
 
 test("点侧牌先转到前方，再点前方牌确认", async ({ page, isMobile }) => {
@@ -127,7 +206,7 @@ test("点侧牌先转到前方，再点前方牌确认", async ({ page, isMobile
   const ring = page.locator(".card-ring")
   const number = isMobile ? 2 : 5
   const card = CARDS[number - 1]
-  const cardName = `${card.nameZh} / ${card.nameEn}`
+  const cardName = `${card.nameZh} · ${card.sceneTitle}`
   const frontLabel = isMobile ? `查看大图：${cardName}` : `翻开第 ${number} 张`
   const side = ring.getByRole("button", {
     name: isMobile ? `移到前方：${cardName}` : `将第 ${number} 张移到前方`,
@@ -142,7 +221,7 @@ test("点侧牌先转到前方，再点前方牌确认", async ({ page, isMobile
   }
   await expectSnapped(ring)
   await expect(frontCard(ring)).toHaveAccessibleName(frontLabel)
-  await expect(page.getByRole("status")).toContainText(`${number} / 78`)
+  await expect(page.getByRole("status")).toContainText(`${number} / 24`)
   if (isMobile) await frontCard(ring).tap()
   else await frontCard(ring).click()
   await expect(page.getByRole("img", { name: cardName })).toBeVisible()
@@ -169,11 +248,11 @@ test("鼠标从牌面拖动多格，松手只吸附", async ({ page, isMobile })
   await page.mouse.down()
   await page.mouse.move(start.x - 275, start.y, { steps: 10 })
   await page.mouse.up()
-  await expect(page.getByRole("status")).toHaveText("4 / 78")
+  await expect(page.getByRole("status")).toHaveText("4 / 24")
   await expectSnapped(ring)
-  await expect(frontCard(ring).locator("img")).toHaveAttribute("src", /card_back\.webp/)
+  await expect.poll(() => cardAsset(frontCard(ring).locator("img"))).toBe(CARDS[3].backImagePath)
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("img", { name: "女皇 / The Empress" })).toBeVisible()
+  await expect(page.getByRole("img", { name: "春分 · 江堤递线" })).toBeVisible()
 })
 
 test("小屏完整显示牌面、牌名和选牌按钮", async ({ page }, testInfo) => {
@@ -189,11 +268,11 @@ test("小屏完整显示牌面、牌名和选牌按钮", async ({ page }, testIn
   }
 
   await confirm.click()
-  const image = page.getByRole("img", { name: "愚人 / The Fool", exact: true })
+  const image = page.getByRole("img", { name: "立春 · 掀帘见青", exact: true })
   await expect(image).toBeVisible()
   await expect(image).toHaveCSS("object-fit", "contain")
   const artwork = await image.boundingBox()
-  const caption = await page.getByRole("heading", { name: "愚人", exact: true }).boundingBox()
+  const caption = await page.getByRole("heading", { name: "立春", exact: true }).boundingBox()
   expect(artwork!.height).toBeGreaterThan(150)
   expect(artwork!.y + artwork!.height).toBeLessThan(caption!.y)
   await expect(page.getByRole("button", { name: /下一张/ })).toBeInViewport()
@@ -223,9 +302,9 @@ test("原生触摸滑过多张并在首尾双向吸附", async ({ page, context,
   }
 
   await swipe(50, 140)
-  await expect(position).toContainText("78 / 78")
+  await expect(position).toContainText("24 / 24")
   await swipe(340, 70)
-  await expect(position).toContainText("3 / 78")
+  await expect(position).toContainText("3 / 24")
   await session.detach()
 })
 

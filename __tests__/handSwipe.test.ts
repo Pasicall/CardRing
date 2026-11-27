@@ -1,4 +1,4 @@
-import { getMirroredPalm, HandSwipeTracker } from "@/lib/handSwipe"
+import { getMirroredPalm, HandSwipeTracker, isInCenter } from "@/lib/handSwipe"
 import type { SwipeDirection, SwipeMode } from "@/lib/handSwipe"
 
 function centered(tracker: HandSwipeTracker, start = 0, afterSwipe = false) {
@@ -80,7 +80,7 @@ test.each([
 })
 
 test.each([
-  ["left", 0.3], ["right", 0.3], ["left", 0.5], ["right", 0.5],
+  ["left", 0.38], ["right", 0.38], ["left", 0.5], ["right", 0.5],
 ] as const)("%s 从 x=%s 起手，在恰好 14%% 的边界不会因浮点误差提前触发", (direction, origin) => {
   const tracker = new HandSwipeTracker()
   const mirror = (x: number) => direction === "left" ? x : 1 - x
@@ -97,21 +97,24 @@ test("横移约为纵移 1.64 倍的斜向挥手可以触发", () => {
   expect(tracker.update({ x: 0.34, y: 0.63 }, 280, 640, 480)).toBe("left")
 })
 
-test.each([0.27, 0.73])("可以在放宽后的中间区域 x=%s 停稳再挥手", (x) => {
+test.each([0.27, 0.73])("首次在 x=%s 停留不会就绪", (x) => {
   const tracker = new HandSwipeTracker()
-  for (const time of [0, 50, 100]) {
-    expect(tracker.update({ x, y: 0.5 }, time, 640, 480)).toBeNull()
-  }
-  const step = x < 0.5 ? -0.08 : 0.08
-  expect(tracker.update({ x: x + step, y: 0.5 }, 170, 640, 480)).toBeNull()
-  expect(tracker.update({ x: x + 2 * step, y: 0.5 }, 240, 640, 480)).toBe(x < 0.5 ? "left" : "right")
+  for (const time of [0, 70, 140, 210]) expect(tracker.update({ x, y: 0.5 }, time, 640, 480)).toBeNull()
+  expect(tracker.guide).toBe("centering")
+})
+
+test.each([0.35, 0.65])("固定中央带包含边界 x=%s", (x) => {
+  expect(isInCenter(x)).toBe(true)
+  const tracker = new HandSwipeTracker()
+  for (const time of [0, 50, 100]) tracker.update({ x, y: 0.5 }, time, 640, 480)
+  expect(tracker.guide).toBe("ready")
 })
 
 test.each([99, 100])("停稳 %sms 时严格遵守 100ms 的解锁条件", (duration) => {
   const tracker = new HandSwipeTracker()
-  for (const time of [0, 50, duration]) tracker.update({ x: 0.27, y: 0.5 }, time, 640, 480)
-  expect(tracker.update({ x: 0.19, y: 0.5 }, duration + 70, 640, 480)).toBeNull()
-  expect(tracker.update({ x: 0.11, y: 0.5 }, duration + 140, 640, 480)).toBe(duration >= 100 ? "left" : null)
+  for (const time of [0, 50, duration]) tracker.update({ x: 0.5, y: 0.5 }, time, 640, 480)
+  expect(tracker.update({ x: 0.42, y: 0.5 }, duration + 70, 640, 480)).toBeNull()
+  expect(tracker.update({ x: 0.34, y: 0.5 }, duration + 140, 640, 480)).toBe(duration >= 100 ? "left" : null)
 })
 
 test("漏一帧恢复时不连接旧轨迹，保留就绪状态且重新收集三帧", () => {
@@ -158,12 +161,12 @@ test("挥手锁定后短暂漏帧不会解锁，收手途中也不会反向翻�
 
 test("漏帧前的停稳时间不会计入恢复后的回中判定", () => {
   const tracker = new HandSwipeTracker()
-  tracker.update({ x: 0.27, y: 0.5 }, 0, 640, 480)
-  tracker.update({ x: 0.27, y: 0.5 }, 70, 640, 480)
+  tracker.update({ x: 0.5, y: 0.5 }, 0, 640, 480)
+  tracker.update({ x: 0.5, y: 0.5 }, 70, 640, 480)
   tracker.update(null, 100, 640, 480)
-  tracker.update({ x: 0.27, y: 0.5 }, 140, 640, 480)
-  expect(tracker.update({ x: 0.19, y: 0.5 }, 210, 640, 480)).toBeNull()
-  expect(tracker.update({ x: 0.11, y: 0.5 }, 280, 640, 480)).toBeNull()
+  tracker.update({ x: 0.5, y: 0.5 }, 140, 640, 480)
+  expect(tracker.update({ x: 0.42, y: 0.5 }, 210, 640, 480)).toBeNull()
+  expect(tracker.update({ x: 0.34, y: 0.5 }, 280, 640, 480)).toBeNull()
 })
 
 test.each([
@@ -211,7 +214,7 @@ test.each([
   expect(tracker.update({ x: end, y: 0.5 }, 670, 640, 480)).toBe(direction)
 })
 
-test("回程中持续丢手也不会忘记原来的回正位置", () => {
+test("回程中持续丢手后仍需回固定中央带", () => {
   const tracker = new HandSwipeTracker()
   centered(tracker)
   tracker.update({ x: 0.42, y: 0.5 }, 210, 640, 480)
@@ -225,18 +228,31 @@ test("回程中持续丢手也不会忘记原来的回正位置", () => {
   expect(tracker.update({ x: 0.5, y: 0.5 }, 910, 640, 480)).toBeNull()
 })
 
-test.each([0.27, 0.73])("在 x=%s 起手时也能回到自己的起点再次挥手", (x) => {
+test.each([null, 0.66])("回中停稳中途出现 %s 时，不能拼接前后的停稳时间", (x) => {
+  const tracker = new HandSwipeTracker()
+  centered(tracker)
+  tracker.update({ x: 0.4, y: 0.5 }, 210, 640, 480)
+  tracker.update({ x: 0.24, y: 0.5 }, 280, 640, 480)
+  for (const time of [350, 420]) tracker.update({ x: 0.5, y: 0.5 }, time, 640, 480)
+  tracker.update(x === null ? null : { x, y: 0.5 }, 490, 640, 480)
+  for (const time of [560, 630, 700]) {
+    tracker.update({ x: 0.5, y: 0.5 }, time, 640, 480)
+    expect(tracker.guide).not.toBe("ready")
+  }
+  tracker.update({ x: 0.5, y: 0.5 }, 770, 640, 480)
+  expect(tracker.guide).toBe("ready")
+})
+
+test.each([0.38, 0.62])("从 x=%s 起手，挥手后统一回到 50% 停稳即可再次操作", (x) => {
   const tracker = new HandSwipeTracker()
   for (const time of [0, 70, 140]) tracker.update({ x, y: 0.5 }, time, 640, 480)
   const step = x < 0.5 ? -0.08 : 0.08
   tracker.update({ x: x + step, y: 0.5 }, 210, 640, 480)
   expect(tracker.update({ x: x + 2 * step, y: 0.5 }, 280, 640, 480)).toBe(x < 0.5 ? "left" : "right")
-  for (const time of [350, 420, 490, 560]) {
-    expect(tracker.update({ x, y: 0.5 }, time, 640, 480)).toBeNull()
-  }
+  centered(tracker, 350, true)
   expect(tracker.guide).toBe("ready")
-  expect(tracker.update({ x: x + step, y: 0.5 }, 630, 640, 480)).toBeNull()
-  expect(tracker.update({ x: x + 2 * step, y: 0.5 }, 700, 640, 480)).toBe(x < 0.5 ? "left" : "right")
+  expect(tracker.update({ x: 0.5 + step, y: 0.5 }, 630, 640, 480)).toBeNull()
+  expect(tracker.update({ x: 0.5 + 2 * step, y: 0.5 }, 700, 640, 480)).toBe(x < 0.5 ? "left" : "right")
 })
 
 describe("停留连翻", () => {
@@ -244,6 +260,48 @@ describe("停留连翻", () => {
     { direction: "left", middle: 0.4, side: 0.25, short: 0.34, outside: 0.281, opposite: 0.8 },
     { direction: "right", middle: 0.6, side: 0.75, short: 0.66, outside: 0.719, opposite: 0.2 },
   ] as const
+
+  test.each(["left", "right"] as const)("%s 短挥仍在中央带时可以继续向外进入连翻", (direction) => {
+    const tracker = new HandSwipeTracker("repeat")
+    const mirror = (x: number) => direction === "left" ? x : 1 - x
+    for (const time of [0, 70, 140]) tracker.update({ x: mirror(0.62), y: 0.5 }, time, 640, 480)
+    tracker.update({ x: mirror(0.54), y: 0.5 }, 210, 640, 480)
+    expect(tracker.update({ x: mirror(0.46), y: 0.5 }, 280, 640, 480)).toBe(direction)
+    for (const [time, x] of [[350, 0.44], [420, 0.45], [490, 0.36], [560, 0.25]]) {
+      expect(tracker.update({ x: mirror(x), y: 0.5 }, time, 640, 480)).toBeNull()
+    }
+    expect(tracker.guide).toBe(`holding-${direction}`)
+    for (const time of [630, 700, 770, 840, 910, 980]) tracker.update({ x: mirror(0.25), y: 0.5 }, time, 640, 480)
+    expect(tracker.update({ x: mirror(0.25), y: 0.5 }, 1010, 640, 480)).toBe(direction)
+  })
+
+  test.each(["left", "right"] as const)("%s 在中央带内出现明显回程就取消待连翻", (direction) => {
+    const tracker = new HandSwipeTracker("repeat")
+    const mirror = (x: number) => direction === "left" ? x : 1 - x
+    for (const time of [0, 70, 140]) tracker.update({ x: mirror(0.62), y: 0.5 }, time, 640, 480)
+    tracker.update({ x: mirror(0.54), y: 0.5 }, 210, 640, 480)
+    tracker.update({ x: mirror(0.46), y: 0.5 }, 280, 640, 480)
+    tracker.update({ x: mirror(0.40), y: 0.5 }, 350, 640, 480)
+    tracker.update({ x: mirror(0.44), y: 0.5 }, 420, 640, 480)
+    expect(tracker.guide).toBe("settling")
+    for (const time of [490, 560, 630, 700, 770, 840, 910, 980]) {
+      expect(tracker.update({ x: mirror(0.25), y: 0.5 }, time, 640, 480)).toBeNull()
+    }
+    expect(tracker.guide).toBe("returning")
+  })
+
+  test("连翻回程跨过中央带不会就绪，实际停稳 180ms 才解锁", () => {
+    const tracker = new HandSwipeTracker("repeat")
+    centered(tracker)
+    tracker.update({ x: 0.4, y: 0.5 }, 210, 640, 480)
+    tracker.update({ x: 0.25, y: 0.5 }, 280, 640, 480)
+    for (const [time, x] of [[350, 0.8], [420, 0.73], [490, 0.5], [560, 0.5], [630, 0.5]]) {
+      expect(tracker.update({ x, y: 0.5 }, time, 640, 480)).toBeNull()
+      expect(tracker.guide).not.toBe("ready")
+    }
+    tracker.update({ x: 0.5, y: 0.5 }, 670, 640, 480)
+    expect(tracker.guide).toBe("ready")
+  })
 
   function swipe(direction: SwipeDirection, end: number, mode: SwipeMode = "repeat") {
     const tracker = new HandSwipeTracker(mode)

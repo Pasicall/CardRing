@@ -9,7 +9,12 @@ type Sample = Point & { time: number }
 const PALM_INDICES = [0, 5, 9, 13, 17]
 const CENTER_SETTLE_MS = 100
 const RETURN_SETTLE_MS = 180
-const RETURN_CENTER_RADIUS = 0.06
+export const CENTER_MIN_X = 0.35
+export const CENTER_MAX_X = 0.65
+
+export function isInCenter(x: number) {
+  return x >= CENTER_MIN_X - POSITION_EPSILON && x <= CENTER_MAX_X + POSITION_EPSILON
+}
 const TRACKING_GRACE_MS = 150
 const REPEAT_HOLD_MS = 450
 const REPEAT_INTERVAL_MS = 650
@@ -41,7 +46,8 @@ export function getMirroredPalm(landmarks: Point[] | undefined): Point | null {
 export class HandSwipeTracker {
   private samples: Sample[] = []
   private centerSamples: Sample[] = []
-  private returnCenterX: number | null = null
+  private needsReturn = false
+  private repeatFarthestX: number | null = null
   private repeatDirection: SwipeDirection | null = null
   private repeatDueAt: number | null = null
   guide: SwipeGuide = "searching"
@@ -65,7 +71,8 @@ export class HandSwipeTracker {
   reset() {
     this.samples = []
     this.centerSamples = []
-    this.returnCenterX = null
+    this.needsReturn = false
+    this.repeatFarthestX = null
     this.repeatDirection = null
     this.repeatDueAt = null
     this.guide = "searching"
@@ -79,11 +86,11 @@ export class HandSwipeTracker {
     }
     // Measure the gap from the last valid hand, including paused/stalled frames.
     if (this.lastTime !== null && time - this.lastTime > TRACKING_GRACE_MS) {
-      // Losing the hand cannot turn a swipe endpoint into a new neutral position.
-      const returnCenterX = this.returnCenterX
+      // Tracking loss clears the dwell, but a completed swipe still needs the return dwell.
+      const needsReturn = this.needsReturn
       this.reset()
-      this.returnCenterX = returnCenterX
-      if (returnCenterX !== null) this.guide = "returning"
+      this.needsReturn = needsReturn
+      if (needsReturn) this.guide = "returning"
     }
     if (!palm) {
       this.cancelRepeat()
@@ -98,37 +105,33 @@ export class HandSwipeTracker {
 
     if (this.repeatDirection !== null) {
       const direction = this.repeatDirection
-      // Once entered, allow a 3% inward wobble instead of cancelling at the same edge.
-      if (inSide(palm.x, direction, this.repeatDueAt !== null)) {
+      const reversed = this.repeatDueAt === null && this.repeatFarthestX !== null
+        && outwardDistance(palm.x, this.repeatFarthestX, direction) < -0.03 - POSITION_EPSILON
+      if (reversed) this.cancelRepeat()
+      else if (inSide(palm.x, direction, this.repeatDueAt !== null)) {
         this.centerSamples = []
         if (this.repeatDueAt === null) {
           this.repeatDueAt = time + REPEAT_HOLD_MS
           this.guide = `holding-${direction}`
         } else if (time >= this.repeatDueAt) {
-          // Emit once per fresh frame; never catch up missed repeat intervals.
           this.repeatDueAt = time + REPEAT_INTERVAL_MS
           this.guide = `repeating-${direction}`
           return direction
         }
         return null
-      }
-
-      // A fast return can cross the entire neutral zone between sampled frames.
-      const returnedToStart = this.returnCenterX !== null
-        && outwardDistance(palm.x, this.returnCenterX, direction) <= RETURN_CENTER_RADIUS + POSITION_EPSILON
-      if (this.repeatDueAt !== null || returnedToStart) this.cancelRepeat()
+      } else if (this.repeatDueAt !== null) this.cancelRepeat()
       else {
-        // A short swipe may need more outward motion to reach the side zone.
+        if (this.repeatFarthestX === null || outwardDistance(palm.x, this.repeatFarthestX, direction) > 0) {
+          this.repeatFarthestX = palm.x
+        }
         this.guide = `repeat-pending-${direction}`
         return null
       }
     }
 
     if (this.guide !== "ready") {
-      const returning = this.returnCenterX !== null
-      const inCenter = this.returnCenterX !== null
-        ? Math.abs(palm.x - this.returnCenterX) <= RETURN_CENTER_RADIUS + POSITION_EPSILON
-        : Math.abs(palm.x - 0.5) <= 0.25 + POSITION_EPSILON
+      const returning = this.needsReturn
+      const inCenter = isInCenter(palm.x)
       if (!inCenter) {
         this.guide = returning ? "returning" : "centering"
         this.centerSamples = []
@@ -148,7 +151,8 @@ export class HandSwipeTracker {
       }
       if (time - this.centerSamples[0].time >= settleMs) {
         this.guide = "ready"
-        this.returnCenterX = null
+        this.needsReturn = false
+        this.repeatFarthestX = null
         this.centerSamples = []
         this.samples = [sample]
       }
@@ -162,14 +166,14 @@ export class HandSwipeTracker {
     const dy = palm.y - this.samples[0].y
     if (Math.abs(dx) > 0.14 + POSITION_EPSILON
       && Math.abs(dx) * width + POSITION_EPSILON >= 1.5 * Math.abs(dy) * height) {
-      const returnCenterX = this.samples[0].x
       this.reset()
-      this.returnCenterX = returnCenterX
+      this.needsReturn = true
       this.guide = "returning"
       this.lastTime = time
       const direction = dx < 0 ? "left" : "right"
       if (this.mode === "repeat") {
         this.repeatDirection = direction
+        this.repeatFarthestX = palm.x
         if (inSide(palm.x, direction)) {
           this.repeatDueAt = time + REPEAT_HOLD_MS
           this.guide = `holding-${direction}`
