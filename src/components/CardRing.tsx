@@ -7,6 +7,7 @@ import { CARDS } from "@/data/solarTermCards"
 import PinchProgress from "./PinchProgress"
 
 export const PIXELS_PER_CARD = 90
+export const RING_CARD_IMAGE_SIZES = "(max-width: 400px) 28vw, (max-width: 767px) 120px, (max-width: 1050px) 16vw, 164px"
 const DRAG_THRESHOLD = 6
 const DESKTOP_CARD_COUNT = 13
 const MOBILE_CARD_COUNT = 5
@@ -193,7 +194,7 @@ export default function CardRing({ position, showBacks, onDrag, onSnap, onWheel,
               src={showBacks ? card.backImagePath : card.imagePath}
               alt=""
               fill
-              sizes="(max-width: 400px) 28vw, (max-width: 767px) 120px, (max-width: 1050px) 16vw, 164px"
+              sizes={RING_CARD_IMAGE_SIZES}
               className="card-ring-image"
               loading="eager"
               fetchPriority={front ? "high" : undefined}

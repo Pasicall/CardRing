@@ -76,3 +76,6 @@ skills-lock.json
 
 # local pnpm cache
 /.pnpm-store/
+
+*.zip
+public/assets/廿四有声_诗句版素材与四季示例_v30/

@@ -5,6 +5,7 @@ export type SolarTermCard = {
   sceneTitle: string
   imagePath: string
   backImagePath: string
+  detailBackgroundPath: string
 }
 
 const seasons = [
@@ -62,12 +63,14 @@ const seasons = [
   },
 ] as const
 
-export const CARDS: SolarTermCard[] = seasons.flatMap(({ season, directory, back, fronts }) => {
+export const CARDS: SolarTermCard[] = seasons.flatMap(({ season, directory, back, fronts }, seasonIndex) => {
   const basePath = `/assets/24cards/${directory}`
   const backImagePath = `${basePath}/${back}`
 
   return fronts.map((filename) => {
     const [number, nameZh, sceneTitle] = filename.slice(0, -4).split("_")
+    const detailNumber = String(seasonIndex * 6 + Number(number)).padStart(2, "0")
+    const detailBackgroundPath = `/assets/24cards_details/${directory}/${detailNumber}_${nameZh}_${sceneTitle}_16比9_无字.png`
     return {
       id: `${directory}-${number}`,
       season,
@@ -75,6 +78,7 @@ export const CARDS: SolarTermCard[] = seasons.flatMap(({ season, directory, back
       sceneTitle,
       imagePath: `${basePath}/${filename}`,
       backImagePath,
+      detailBackgroundPath,
     }
   })
 })

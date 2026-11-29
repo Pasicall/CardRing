@@ -51,6 +51,10 @@ function expectCardAsset(image: Element | null, path: string) {
   expect(image).toHaveAttribute("src", expect.stringContaining(encodeURIComponent(path)))
 }
 
+const revealLayer = () => document.querySelector(".gallery-reveal-layer")
+const revealFace = () => document.querySelector<HTMLImageElement>(".gallery-reveal-face img")
+const loadFace = () => act(async () => { fireEvent.load(revealFace()!) })
+
 describe("首页卡片画廊", () => {
   test("固定中央带指引随掌心左右变化，丢手后隐藏圆点", () => {
     let palmX: number | null = 0.27
@@ -135,35 +139,29 @@ describe("首页卡片画廊", () => {
     expect(screen.queryByRole("img", { name: "雨水 · 桥头借伞" })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "翻开第 2 张" }))
-    expect(viewport.querySelectorAll("img")).toHaveLength(1)
-    expectCardAsset(screen.getByRole("img", { name: "雨水 · 桥头借伞" }), CARDS[1].imagePath)
-    expect(screen.getByRole("heading", { name: "雨水" })).toBeVisible()
-    expect(screen.getByText("春季")).toBeVisible()
-    expect(screen.getByText("桥头借伞")).toHaveAttribute("lang", "zh-CN")
-    expect(screen.getByRole("status")).toHaveTextContent("雨水 · 桥头借伞，2 / 24")
-    expect(screen.getByRole("button", { name: "返回牌环" })).toHaveFocus()
+    expectCardAsset(revealFace(), CARDS[1].imagePath)
+    expect(revealFace()).toHaveAttribute("alt", "雨水 · 桥头借伞")
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument()
+    expect(document.querySelector(".gallery-footer")).toHaveAttribute("inert")
+    expect(viewport).toHaveFocus()
   })
 
-  test("使用键盘确认、切换和返回，牌环保留最后查看的牌", () => {
+  test("使用键盘确认和取消，牌环保留原选中牌并恢复键盘选牌", () => {
     const { viewport, confirm } = setupGallery()
     const lastCard = CARDS.at(-1)!
     fireEvent.keyDown(viewport, { key: "End" })
     expect(screen.getByRole("status")).toHaveTextContent(/^24 \/ 24$/)
     fireEvent.keyDown(viewport, { key: "Enter" })
-    expect(screen.getByRole("img", { name: "大寒 · 炉边补衣" })).toBeVisible()
-
-    const back = screen.getByRole("button", { name: "返回牌环" })
-    fireEvent.keyDown(back, { key: "ArrowRight" })
-    expect(screen.getByRole("img", { name: "立春 · 掀帘见青" })).toBeVisible()
-
-    fireEvent.keyDown(back, { key: "ArrowLeft" })
-    expect(screen.getByRole("img", { name: `${lastCard.nameZh} · ${lastCard.sceneTitle}` })).toBeVisible()
-    fireEvent.keyDown(back, { key: "Escape" })
+    fireEvent.keyDown(viewport, { key: "ArrowRight" })
+    expectCardAsset(revealFace(), lastCard.imagePath)
+    fireEvent.keyDown(viewport, { key: "Escape" })
     expect(screen.getByRole("status")).toHaveTextContent(/^24 \/ 24$/)
     const front = screen.getByRole("button", { name: "翻开第 24 张" })
     expect(front).toHaveAttribute("aria-current", "true")
     expectCardAsset(front.querySelector("img"), lastCard.backImagePath)
     expect(confirm).toHaveFocus()
+    fireEvent.keyDown(viewport, { key: "ArrowRight" })
+    expect(screen.getByRole("status")).toHaveTextContent(/^1 \/ 24$/)
   })
 
   test.each([[6, 7], [12, 13], [18, 19], [24, 1]])("第 %i 张与第 %i 张使用各自的季节牌背和正面", (from, to) => {
@@ -176,13 +174,15 @@ describe("首页卡片画廊", () => {
     expectCardAsset(screen.getByRole("button", { name: `将第 ${to} 张移到前方` }).querySelector("img"), after.backImagePath)
 
     fireEvent.click(confirm)
-    expectCardAsset(screen.getByRole("img", { name: `${before.nameZh} · ${before.sceneTitle}` }), before.imagePath)
+    expectCardAsset(revealFace(), before.imagePath)
+    fireEvent.keyDown(viewport, { key: "Escape" })
     fireEvent.keyDown(viewport, { key: "ArrowRight" })
-    expectCardAsset(screen.getByRole("img", { name: `${after.nameZh} · ${after.sceneTitle}` }), after.imagePath)
-    expect(screen.getByRole("status")).toHaveTextContent(`${after.nameZh} · ${after.sceneTitle}，${to} / 24`)
+    expect(screen.getByRole("status")).toHaveTextContent(`${to} / 24`)
+    fireEvent.click(confirm)
+    expectCardAsset(revealFace(), after.imagePath)
   })
 
-  test("动画中的按钮、键盘和挥手从最近的目标继续，大图中直接切换", () => {
+  test("牌环动画中的按钮、键盘和挥手从最近的目标继续，揭牌后锁定选牌", () => {
     jest.useFakeTimers()
     reducedMotion = false
     let swipe!: (direction: SwipeDirection) => void
@@ -204,8 +204,7 @@ describe("首页卡片画廊", () => {
       expect(screen.getByRole("status")).toHaveTextContent("4 / 24")
       fireEvent.click(confirm)
       act(() => swipe("right"))
-      expect(screen.getByRole("status")).toHaveTextContent("3 / 24")
-      expect(screen.getByRole("img", { name: "惊蛰 · 檐下初雷" })).toBeVisible()
+      expectCardAsset(revealFace(), CARDS[3].imagePath)
     } finally {
       mock.mockImplementation(jest.requireActual("@/hooks/useHandSwipe").useHandSwipe)
       jest.useRealTimers()
@@ -220,6 +219,7 @@ describe("首页卡片画廊", () => {
     })
     try {
       const { confirm, viewport } = setupGallery()
+      const video = document.querySelector(".gesture-video")
       fireEvent.click(screen.getByRole("button", { name: "手势设置" }))
       const single = screen.getByRole("radio", { name: "单次翻页" })
       const repeat = screen.getByRole("radio", { name: "停留连翻" })
@@ -229,8 +229,10 @@ describe("首页卡片画廊", () => {
       expect(repeat).toBeChecked()
       expect(mock).toHaveBeenLastCalledWith(expect.any(Function), "repeat", expect.any(Object))
       fireEvent.click(confirm)
-      expect(repeat).toBeChecked()
-      fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+      expect(document.querySelector(".gallery-gesture-panel")).toHaveAttribute("hidden")
+      expect(document.querySelector(".gesture-video")).toBe(video)
+      fireEvent.keyDown(viewport, { key: "Escape" })
+      fireEvent.click(screen.getByRole("button", { name: "手势设置" }))
       expect(repeat).toBeChecked()
       fireEvent.keyDown(repeat, { key: "ArrowLeft" })
       expect(screen.getByRole("status")).toHaveTextContent("1 / 24")
@@ -243,7 +245,7 @@ describe("首页卡片画廊", () => {
     }
   })
 
-  test("连续的识别事件在牌环和大图中仍共用同一套选牌逻辑", () => {
+  test("连续的识别事件在牌环生效，揭牌后暂停连翻", () => {
     let swipe!: (direction: SwipeDirection) => void
     const mock = jest.mocked(handSwipe.useHandSwipe).mockImplementation((callback) => {
       swipe = callback
@@ -254,7 +256,7 @@ describe("首页卡片画廊", () => {
       }
     })
     try {
-      const { confirm } = setupGallery()
+      const { confirm, viewport } = setupGallery()
       const petals = document.querySelector('.season-weather[data-visible="true"] .season-particle')
       expect(petals).toBeInTheDocument()
       fireEvent.click(screen.getByRole("button", { name: "手势设置" }))
@@ -266,12 +268,12 @@ describe("首页卡片画廊", () => {
       const front = screen.getByRole("button", { name: "翻开第 3 张" })
       expectCardAsset(front.querySelector("img"), CARDS[2].backImagePath)
       fireEvent.click(confirm)
-      expect(screen.getByRole("img", { name: "惊蛰 · 檐下初雷" })).toBeVisible()
-      act(() => swipe("left"))
-      expect(screen.getByRole("status")).toHaveTextContent("4 / 24")
-      act(() => swipe("right"))
+      const face = revealFace()
+      act(() => { swipe("left"); swipe("left"); swipe("right") })
+      expect(revealFace()).toBe(face)
+      expectCardAsset(face, CARDS[2].imagePath)
+      fireEvent.keyDown(viewport, { key: "Escape" })
       expect(screen.getByRole("status")).toHaveTextContent("3 / 24")
-      expect(screen.getByRole("img", { name: "惊蛰 · 檐下初雷" })).toBeVisible()
     } finally {
       mock.mockImplementation(jest.requireActual("@/hooks/useHandSwipe").useHandSwipe)
     }
@@ -307,13 +309,14 @@ describe("首页卡片画廊", () => {
       expect(controls.getContext().settled).toBe(true)
       act(() => controls.onConfirm(target))
       const card = CARDS[13]
-      expect(screen.getByRole("img", { name: `${card.nameZh} · ${card.sceneTitle}` })).toBeVisible()
+      expectCardAsset(revealFace(), card.imagePath)
     } finally {
       mock.mockImplementation(jest.requireActual("@/hooks/useHandSwipe").useHandSwipe)
     }
   })
 
-  test("捏合只点亮前方牌背，确认后打开对应牌，返回按钮显示同样进度", () => {
+  test("捏合只点亮前方牌背，场景阶段的返回按钮显示同样进度", async () => {
+    jest.useFakeTimers()
     let controls!: PinchControls
     let feedback: PinchFeedback = INITIAL_PINCH
     const mock = jest.mocked(handSwipe.useHandSwipe).mockImplementation((_callback, _mode, options) => {
@@ -335,9 +338,14 @@ describe("首页卡片画廊", () => {
       expect(screen.getByText("保持轻捏，正在翻开这张牌")).toBeVisible()
       fireEvent.click(screen.getByRole("button", { name: /下一张/ }))
       act(() => controls.onConfirm(original))
-      expect(screen.queryByRole("img", { name: "雨水 · 桥头借伞" })).not.toBeInTheDocument()
+      expect(revealFace()).not.toBeInTheDocument()
       act(() => controls.onConfirm(controls.getContext().target))
-      expect(screen.getByRole("img", { name: "雨水 · 桥头借伞" })).toBeVisible()
+      expectCardAsset(revealFace(), CARDS[1].imagePath)
+      expect(document.querySelector('[data-background-kind="scene"] img'))
+        .toHaveAttribute("data-background-src", CARDS[1].detailBackgroundPath)
+      expect(controls.getContext().settled).toBe(false)
+      await loadFace()
+      act(() => jest.advanceTimersByTime(2000))
       feedback = { phase: "holding", progress: 0.7, target: controls.getContext().target }
       rendered.rerender(<HomePage />)
       expect(screen.getByRole("button", { name: "返回牌环" })).toHaveAttribute("data-pinch-active", "true")
@@ -345,6 +353,7 @@ describe("首页卡片画廊", () => {
       expect(screen.getByRole("button", { name: "翻开第 2 张" })).toHaveAttribute("aria-current", "true")
     } finally {
       mock.mockImplementation(jest.requireActual("@/hooks/useHandSwipe").useHandSwipe)
+      jest.useRealTimers()
     }
   })
 
@@ -479,8 +488,8 @@ describe("桌面牌环的四季动效", () => {
     expect(activeWeather()).toHaveAttribute("data-season", "夏季")
   })
 
-  test("快速开合会取消旧退场，切换大图后返回时恢复对应季节", () => {
-    const { confirm } = setupGallery()
+  test("快速取消揭牌会恢复粒子，跨季停稳前揭牌则在返回后恢复选中牌的季节", () => {
+    const { confirm, viewport } = setupGallery()
     select(7)
     advance(700)
     const rain = activeWeather()
@@ -488,13 +497,13 @@ describe("桌面牌环的四季动效", () => {
     expect(activeWeather()).toBeNull()
     expect(rain).toHaveAttribute("data-visible", "false")
     advance(150)
-    fireEvent.click(confirm)
+    fireEvent.keyDown(viewport, { key: "Escape" })
     advance(500)
     expect(activeWeather()).toBe(rain)
 
-    fireEvent.click(confirm)
     select(13)
     fireEvent.click(confirm)
+    fireEvent.keyDown(viewport, { key: "Escape" })
     expect(activeWeather()).toHaveAttribute("data-season", "秋季")
     advance(500)
     expect(rain).not.toBeInTheDocument()
@@ -502,20 +511,24 @@ describe("桌面牌环的四季动效", () => {
   })
 })
 
-describe("牌环与大图共用四季背景", () => {
+describe("揭牌动效与节气场景", () => {
   const originalDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode")
   let decodes: { resolve: () => void; reject: () => void }[]
-  const layer = (phase: string) => document.querySelector(`.season-background-image[data-layer="${phase}"]`)
+  const season = () => document.querySelector('[data-background-kind="season"] [data-layer="current"]')
+  const scene = () => document.querySelector('[data-background-kind="scene"] img')
+  const motionEnd = () => fireEvent.animationEnd(document.querySelector(".gallery-reveal-card")!)
   const select = (position: number) => fireEvent.change(screen.getByRole("slider"), { target: { value: String(position) } })
   const advance = (ms: number) => act(() => jest.advanceTimersByTime(ms))
-  const resolve = async (index: number) => act(async () => decodes[index].resolve())
+  const resolve = (index: number) => act(async () => decodes[index].resolve())
+  const finishFade = () => { advance(40); advance(700) }
 
   beforeEach(() => {
     jest.useFakeTimers()
     decodes = []
     Object.defineProperty(HTMLImageElement.prototype, "decode", {
       configurable: true,
-      value() {
+      value(this: HTMLImageElement) {
+        if (!this.dataset.backgroundSrc) return Promise.resolve()
         return new Promise<void>((resolve, reject) => decodes.push({ resolve, reject }))
       },
     })
@@ -527,94 +540,148 @@ describe("牌环与大图共用四季背景", () => {
     jest.useRealTimers()
   })
 
-  test("牌环停稳前揭牌会立即加载新背景，叠化途中返回继续同一次过渡", async () => {
+  test("提前解码的立夏横图要等同一张竖卡停留并消散后才淡入，返回后可揭开小满", async () => {
     reducedMotion = false
     const { confirm } = setupGallery()
     await resolve(0)
-    const spring = layer("current")
-    expect(spring).toHaveAttribute("data-season", "春季")
-    select(6)
-    select(7)
-    advance(199)
-    expect(layer("loading")).toBeNull()
-
-    fireEvent.click(confirm)
-    const summer = layer("loading")
-    expect(summer).toHaveAttribute("data-season", "夏季")
-    expect(layer("current")).toBe(spring)
-    await resolve(1)
-    advance(40)
-    expect(layer("fading")).toBe(summer)
-    fireEvent.click(confirm)
-    expect(layer("fading")).toBe(summer)
-    expect(layer("current")).toBe(spring)
-
-    advance(700)
-    expect(layer("current")).toBe(summer)
-    expect(spring).not.toBeInTheDocument()
-    select(8)
-    advance(700)
-    expect(layer("current")).toBe(summer)
-    expect(decodes).toHaveLength(2)
-  })
-
-  test("忽略晚到的解码结果，叠化结束后只处理最新目标", async () => {
-    reducedMotion = false
-    setupGallery()
-    await resolve(0)
+    expect(season()).toHaveAttribute("data-background-src", "/assets/background/1_spring_background.png")
     select(7)
     advance(200)
-    select(13)
-    advance(200)
     await resolve(1)
-    expect(layer("current")).toHaveAttribute("data-season", "春季")
-    expect(layer("loading")).toHaveAttribute("data-season", "秋季")
+    finishFade()
+    const summer = season()
+    expect(summer).toHaveAttribute("data-background-src", "/assets/background/2_summer_background.png")
+
+    fireEvent.click(confirm)
+    const summerScene = scene()
+    const face = revealFace()
+    expect(summerScene).toHaveAttribute("data-background-src", CARDS[6].detailBackgroundPath)
+    expectCardAsset(face, CARDS[6].imagePath)
     await resolve(2)
-    advance(40)
-    expect(layer("fading")).toHaveAttribute("data-season", "秋季")
+    expect(summerScene).toHaveAttribute("data-layer", "ready")
+    await loadFace()
+    advance(1000)
+    expect(revealLayer()).toHaveAttribute("data-phase", "expanding")
+    expect(season()).toBe(summer)
 
-    select(19)
-    advance(200)
-    select(7)
-    advance(200)
-    expect(decodes).toHaveLength(3)
-    advance(700)
-    expect(layer("current")).toHaveAttribute("data-season", "秋季")
-    expect(layer("loading")).toHaveAttribute("data-season", "夏季")
-    expect(decodes).toHaveLength(4)
-    await resolve(3)
+    motionEnd()
+    expect(revealLayer()).toHaveAttribute("data-phase", "holding")
+    advance(1999)
+    expect(revealLayer()).toHaveAttribute("data-phase", "holding")
+    expect(revealFace()).toBe(face)
+    advance(1)
+    expect(revealLayer()).toHaveAttribute("data-phase", "dissolving")
+    expect(revealFace()).toBe(face)
+    advance(1000)
+    expect(summerScene).toHaveAttribute("data-layer", "ready")
+    expect(season()).toBe(summer)
+
+    motionEnd()
+    expect(revealLayer()).not.toBeInTheDocument()
     advance(40)
+    expect(scene()).toBe(summerScene)
+    expect(scene()).toHaveAttribute("data-layer", "fading")
     advance(700)
-    expect(layer("current")).toHaveAttribute("data-season", "夏季")
+    expect(scene()).toHaveAttribute("data-layer", "current")
+
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    expect(scene()).not.toBeInTheDocument()
+    expect(season()).toBe(summer)
+    expect(confirm).toHaveFocus()
+    select(8)
+    fireEvent.click(confirm)
+    expectCardAsset(revealFace(), CARDS[7].imagePath)
+    expect(scene()).toHaveAttribute("data-background-src", CARDS[7].detailBackgroundPath)
+    await loadFace()
+    motionEnd()
+    advance(2000)
+    await resolve(3)
+    motionEnd()
+    finishFade()
+    expect(scene()).toHaveAttribute("data-layer", "current")
   })
 
-  test("解码失败时保留背景，减少动态效果时大图中的跨季切换直接显示新图", async () => {
-    const { confirm, viewport } = setupGallery()
-    await act(async () => decodes[0].reject())
-    expect(layer("current")).toBeNull()
-    expect(layer("loading")).toBeNull()
+  test("慢网下竖卡按时退出，季节背景保留到横图解码后", async () => {
+    reducedMotion = false
+    const { confirm } = setupGallery()
+    await resolve(0)
+    const spring = season()
     fireEvent.click(confirm)
-    select(12)
+    await loadFace()
+    motionEnd()
+    advance(2000)
+    motionEnd()
+    expect(revealFace()).not.toBeInTheDocument()
+    expect(scene()).toHaveAttribute("data-layer", "loading")
+    expect(season()).toBe(spring)
+    expect(screen.getByRole("button", { name: "返回牌环" })).toHaveFocus()
+
     await resolve(1)
-    const summer = layer("current")
-    expect(summer).toHaveAttribute("data-season", "夏季")
-    fireEvent.keyDown(viewport, { key: "ArrowRight" })
-    await act(async () => decodes[2].reject())
-    expect(layer("current")).toBe(summer)
-    select(12)
-    fireEvent.keyDown(viewport, { key: "ArrowRight" })
-    await resolve(3)
-    expect(layer("current")).toHaveAttribute("data-season", "秋季")
-    select(24)
-    await resolve(4)
-    expect(layer("current")).toHaveAttribute("data-season", "冬季")
-    fireEvent.keyDown(viewport, { key: "ArrowRight" })
-    await resolve(5)
-    const spring = layer("current")
-    expect(spring).toHaveAttribute("data-season", "春季")
-    expect(layer("fading")).toBeNull()
+    finishFade()
+    expect(scene()).toHaveAttribute("data-layer", "current")
+  })
+
+  test("场景解码失败时保留季节背景，卡面退出后可以重试或返回", async () => {
+    const { confirm } = setupGallery()
+    await resolve(0)
+    const spring = season()
     fireEvent.click(confirm)
-    expect(layer("current")).toBe(spring)
+    await act(async () => decodes[1].reject())
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument()
+    await loadFace()
+    advance(2000)
+    expect(season()).toBe(spring)
+    expect(scene()).not.toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("场景加载失败")
+    fireEvent.click(screen.getByRole("button", { name: "重试" }))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(scene()).toHaveAttribute("data-layer", "loading")
+    await resolve(2)
+    expect(scene()).toHaveAttribute("data-layer", "current")
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    expect(season()).toBe(spring)
+  })
+
+  test("减少动态效果时 Enter 直接进入阅读，仍停满两秒再直接显示场景", async () => {
+    const { viewport } = setupGallery()
+    await resolve(0)
+    fireEvent.keyDown(viewport, { key: "Enter" })
+    await resolve(1)
+    await loadFace()
+    expect(revealLayer()).toHaveAttribute("data-phase", "holding")
+    advance(1999)
+    expect(scene()).toHaveAttribute("data-layer", "ready")
+    expect(revealFace()).toBeVisible()
+    await act(async () => { jest.advanceTimersByTime(1) })
+    expect(revealFace()).not.toBeInTheDocument()
+    expect(scene()).toHaveAttribute("data-layer", "current")
+  })
+
+  test.each(["expanding", "holding", "dissolving"])("在 %s 阶段按 Escape 会取消旧卡，过期解码不会在新揭牌时显景", async (phase) => {
+    reducedMotion = false
+    const { confirm, viewport, next } = setupGallery()
+    await resolve(0)
+    fireEvent.click(confirm)
+    await loadFace()
+    if (phase !== "expanding") motionEnd()
+    if (phase === "dissolving") advance(2000)
+    expect(revealLayer()).toHaveAttribute("data-phase", phase)
+    fireEvent.keyDown(viewport, { key: "Escape" })
+    expect(revealFace()).not.toBeInTheDocument()
+    expect(scene()).not.toBeInTheDocument()
+    expect(screen.getByRole("slider")).toBeInTheDocument()
+    expect(confirm).toHaveFocus()
+
+    fireEvent.click(next)
+    advance(300)
+    fireEvent.click(confirm)
+    const newScene = scene()
+    expect(newScene).toHaveAttribute("data-background-src", CARDS[1].detailBackgroundPath)
+    await resolve(1)
+    advance(2100)
+    expect(revealLayer()).toHaveAttribute("data-phase", "expanding")
+    expect(scene()).toBe(newScene)
+    expect(newScene).toHaveAttribute("data-layer", "loading")
   })
 })
 

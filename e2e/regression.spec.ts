@@ -66,6 +66,9 @@ async function expectSnapped(ring: Locator) {
   )).toBe(0)
 }
 
+const seasonImage = '[data-background-kind="season"] [data-layer="current"]'
+const sceneImage = '[data-background-kind="scene"] [data-layer="current"]'
+
 test("触控板横滑吸附，确认后显示对应大图", async ({ page, isMobile }, testInfo) => {
   test.skip(isMobile, "触控板用桌面浏览器验证")
   const apiRequests: string[] = []
@@ -95,25 +98,80 @@ test("触控板横滑吸附，确认后显示对应大图", async ({ page, isMob
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewportSize.height)
   await expect(frontCard(ring)).toHaveCSS("outline-style", "solid")
   await expect(page.getByRole("heading", { name: "惊蛰", exact: true })).toHaveCount(0)
-  await expect(page.locator(".gallery-artwork")).toHaveCount(0)
+  await expect(page.locator(".gallery-reveal-card")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("gallery-ring.png") })
 
   await page.getByRole("button", { name: "翻开这张牌" }).click()
   const artwork = page.getByRole("img", { name: "惊蛰 · 檐下初雷" })
   await expect(artwork).toBeVisible()
-  await expect(page.getByRole("heading", { name: "惊蛰", exact: true })).toBeVisible()
-  await expect(position).toHaveText("惊蛰 · 檐下初雷，3 / 24")
   await artwork.evaluate((image: HTMLImageElement) => image.decode())
   await page.screenshot({ path: testInfo.outputPath("gallery-reveal.png") })
 
-  await page.getByRole("button", { name: /上一张/ }).click()
-  await expect(page.getByRole("img", { name: "雨水 · 桥头借伞" })).toBeVisible()
+  await expect(page.locator(sceneImage)).toHaveAttribute("data-background-src", CARDS[2].detailBackgroundPath)
+  await expect(artwork).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: "翻开这张牌" })).toBeFocused()
+  await expect(frontCard(ring)).toHaveAccessibleName("翻开第 3 张")
+  await page.getByRole("button", { name: /上一张/ }).click()
   await expect(frontCard(ring)).toHaveAccessibleName("翻开第 2 张")
   await expect(position).toHaveText("2 / 24")
   await expectSnapped(ring)
   expect(apiRequests).toEqual([])
+})
+
+test("立夏与小满读牌后才显景，揭牌中的 Tab 跳过隐藏控件", async ({ page, isMobile }, testInfo) => {
+  test.skip(isMobile, "在桌面验证翻面与完整时间线")
+  await openGallery(page)
+  const slider = page.getByRole("slider", { name: "跳转到牌组位置" })
+  const reveal = page.getByRole("button", { name: "翻开这张牌" })
+  const footer = page.locator(".gallery-footer")
+  const layer = page.locator(".gallery-reveal-layer")
+  const card = page.locator(".gallery-reveal-card")
+  const scene = page.locator('[data-background-kind="scene"] img')
+  const back = page.getByRole("button", { name: "返回牌环" })
+
+  await slider.fill("7")
+  await expect(page.locator(seasonImage)).toHaveAttribute("data-background-src", /2_summer_background/)
+  await reveal.click()
+  await expect(footer).toHaveAttribute("inert", "")
+  await page.keyboard.press("Tab")
+  expect(await page.evaluate(() => document.activeElement?.closest(".gallery-footer, .card-ring") != null)).toBe(false)
+  await page.keyboard.press("Escape")
+  await expect(reveal).toBeFocused()
+
+  await reveal.click()
+  await expect(page.locator(".gallery-reveal-faces")).toHaveAttribute("data-flip", "true")
+  await expect(layer).toHaveAttribute("data-phase", "holding")
+  const overlap = await card.evaluate((element) => {
+    const start = performance.now()
+    const before = element.getBoundingClientRect().toJSON()
+    return new Promise<{ before: DOMRect; after: DOMRect; elapsed: number }>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (element.parentElement?.dataset.phase !== "dissolving") return
+        observer.disconnect()
+        resolve({ before, after: element.getBoundingClientRect().toJSON(), elapsed: performance.now() - start })
+      })
+      observer.observe(element.parentElement!, { attributeFilter: ["data-phase"] })
+    })
+  })
+  expect(overlap.elapsed).toBeGreaterThan(1600)
+  expect(overlap.elapsed).toBeLessThan(2400)
+  expect(overlap.after.width).toBeCloseTo(overlap.before.width, 0)
+  expect(overlap.after.height).toBeCloseTo(overlap.before.height, 0)
+  await expect(scene).toHaveCSS("opacity", "0")
+  await expect(scene).toHaveAttribute("data-background-src", CARDS[6].detailBackgroundPath)
+  await expect(card).toHaveCount(0)
+  await expect(page.locator(sceneImage)).toHaveAttribute("data-background-src", CARDS[6].detailBackgroundPath)
+  await page.screenshot({ path: testInfo.outputPath("start-of-summer-scene.png") })
+  await back.click()
+  await expect(page.locator(seasonImage)).toHaveAttribute("data-background-src", /2_summer_background/)
+
+  await slider.fill("8")
+  await reveal.click()
+  await expect(page.getByRole("img", { name: "小满 · 舟过田边" })).toBeVisible()
+  await expect(page.locator(sceneImage)).toHaveAttribute("data-background-src", CARDS[7].detailBackgroundPath)
+  await back.click()
+  await expect(page.getByRole("status")).toHaveText("8 / 24")
 })
 
 test("桌面与手机可连续选中 24 张牌并双向衔接", async ({ page, isMobile }) => {
@@ -143,7 +201,7 @@ test("桌面与手机可连续选中 24 张牌并双向衔接", async ({ page, i
   await expect(position).toContainText("1 / 24")
   await page.keyboard.press("Enter")
   await expect(page.getByRole("img", { name: "立春 · 掀帘见青" })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "立春", exact: true })).toBeVisible()
+  await expect(page.locator(sceneImage)).toHaveAttribute("data-background-src", CARDS[0].detailBackgroundPath)
   await page.keyboard.press("Escape")
   await page.keyboard.press("End")
   await page.setViewportSize({ width: 844, height: 390 })
@@ -159,9 +217,9 @@ test("桌面与手机可连续选中 24 张牌并双向衔接", async ({ page, i
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => (
     element.complete && element.naturalWidth > 0
   ))).toBe(true)
+  await page.keyboard.press("Escape")
   await page.keyboard.press("ArrowRight")
-  await expect(page.getByRole("img", { name: "立春 · 掀帘见青" })).toBeVisible()
-  await expect(position).toHaveText("立春 · 掀帘见青，1 / 24")
+  await expect(position).toHaveText("1 / 24")
 })
 
 test("桌面进度轨即时定位，滑块快捷键只生效一次", async ({ page, isMobile }) => {
@@ -197,6 +255,7 @@ test("桌面进度轨即时定位，滑块快捷键只生效一次", async ({ pa
   await page.getByRole("button", { name: "翻开这张牌" }).click()
   const card = CARDS[13]
   await expect(page.getByRole("img", { name: `${card.nameZh} · ${card.sceneTitle}` })).toBeVisible()
+  await page.keyboard.press("Escape")
   await page.getByRole("button", { name: "下一张" }).click()
   await expect(slider).toHaveValue("15")
 })
@@ -255,7 +314,7 @@ test("鼠标从牌面拖动多格，松手只吸附", async ({ page, isMobile })
   await expect(page.getByRole("img", { name: "春分 · 江堤递线" })).toBeVisible()
 })
 
-test("小屏完整显示牌面、牌名和选牌按钮", async ({ page }, testInfo) => {
+test("小屏读牌时卡面完整居中，显景后可触控返回", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await openGallery(page)
   const confirm = page.getByRole("button", { name: "查看大图", exact: true })
@@ -271,11 +330,15 @@ test("小屏完整显示牌面、牌名和选牌按钮", async ({ page }, testIn
   const image = page.getByRole("img", { name: "立春 · 掀帘见青", exact: true })
   await expect(image).toBeVisible()
   await expect(image).toHaveCSS("object-fit", "contain")
-  const artwork = await image.boundingBox()
-  const caption = await page.getByRole("heading", { name: "立春", exact: true }).boundingBox()
-  expect(artwork!.height).toBeGreaterThan(150)
-  expect(artwork!.y + artwork!.height).toBeLessThan(caption!.y)
-  await expect(page.getByRole("button", { name: /下一张/ })).toBeInViewport()
+  await expect(page.locator(".gallery-reveal-faces")).not.toHaveAttribute("data-flip")
+  await expect(page.locator(".gallery-reveal-layer")).toHaveAttribute("data-phase", "holding")
+  const artwork = (await image.boundingBox())!
+  expect(artwork.width).toBeLessThan(320)
+  expect(artwork.height).toBeLessThan(568)
+  expect(artwork.x + artwork.width / 2).toBeCloseTo(160, 0)
+  expect(artwork.y + artwork.height / 2).toBeCloseTo(284, 0)
+  await expect(page.getByRole("button", { name: /下一张/ })).toHaveCount(0)
+  await expect(page.locator(sceneImage)).toHaveAttribute("data-background-src", CARDS[0].detailBackgroundPath)
   await expect(page.getByRole("button", { name: "返回牌环" })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(568)
@@ -303,6 +366,18 @@ test("原生触摸滑过多张并在首尾双向吸附", async ({ page, context,
 
   await swipe(50, 140)
   await expect(position).toContainText("24 / 24")
+  await expect(page.locator(seasonImage)).toHaveAttribute("data-background-src", /4_winter_background/)
+  await page.getByRole("button", { name: "查看大图", exact: true }).tap()
+  await expect(page.getByRole("img", { name: "大寒 · 炉边补衣" })).toBeVisible()
+  const background = page.locator(sceneImage)
+  await expect(background).toHaveAttribute("data-background-src", CARDS[23].detailBackgroundPath)
+  await expect(background).toHaveCSS("object-fit", "cover")
+  await expect(background).toHaveCSS("object-position", "50% 50%")
+  const back = page.getByRole("button", { name: "返回牌环" })
+  await expect(back).toBeInViewport()
+  await back.tap()
+  await expect(background).toHaveCount(0)
+  await expect(page.locator(seasonImage)).toHaveAttribute("data-background-src", /4_winter_background/)
   await swipe(340, 70)
   await expect(position).toContainText("3 / 24")
   await session.detach()
@@ -312,7 +387,7 @@ test("旧入口统一跳转，解读及密钥接口返回 404", async ({ page, r
   for (const route of ["/cards", "/about"]) {
     await openGallery(page, route)
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole("heading", { name: "卡片画廊", exact: true })).toBeVisible()
+    await expect(page.getByRole("main", { name: "卡片画廊", exact: true })).toBeVisible()
   }
   for (const route of ["/api/reading", "/api/verify-key"]) {
     expect((await request.post(route, { data: {} })).status()).toBe(404)

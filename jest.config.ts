@@ -11,4 +11,21 @@ const config: Config = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
 }
 
-export default createJestConfig(config)
+async function createConfig() {
+  const nextConfig = await createJestConfig(config)()
+
+  return {
+    ...nextConfig,
+    moduleNameMapper: {
+      // Each season needs a distinct URL for the background transition tests.
+      '^\\.\\./\\.\\./public/assets/background/(.+\\.png)$': '<rootDir>/public/assets/background/$1',
+      ...nextConfig.moduleNameMapper,
+    },
+    transform: {
+      '/public/assets/background/.+\\.png$': '<rootDir>/scripts/season-image-transformer.mjs',
+      ...nextConfig.transform,
+    },
+  }
+}
+
+export default createConfig

@@ -11,8 +11,9 @@ import autumnBackground from "../../public/assets/background/3_autumn_background
 import winterBackground from "../../public/assets/background/4_winter_background.png"
 
 type Season = SolarTermCard["season"]
-type Incoming = { season: Season; phase: "loading" | "fading" }
-type BackgroundState = { current: Season | null; incoming: Incoming | null; requested: Season }
+type Incoming = { src: string; phase: "loading" | "ready" | "fading" }
+type BackgroundState = { current: string | null; incoming: Incoming | null; requested: string }
+type Scene = { src: string; visible: boolean; attempt: number }
 
 const backgrounds: Record<Season, StaticImageData> = {
   春季: springBackground,
@@ -23,21 +24,25 @@ const backgrounds: Record<Season, StaticImageData> = {
 const FADE_MS = 650
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
-const SeasonBackground = memo(function SeasonBackground({ season }: { season: Season }) {
+function BackgroundLayers({ targetSrc, kind, visible = true, onError }: {
+  targetSrc: string
+  kind: "season" | "scene"
+  visible?: boolean
+  onError?: () => void
+}) {
   const incomingImage = useRef<HTMLImageElement>(null)
-  const requestNumber = useRef(0)
   const [background, setBackground] = useState<BackgroundState>({
     current: null,
-    incoming: { season, phase: "loading" },
-    requested: season,
+    incoming: { src: targetSrc, phase: "loading" },
+    requested: targetSrc,
   })
   const { current, incoming, requested } = background
 
-  if (requested !== season) {
+  if (requested !== targetSrc) {
     setBackground({
       current,
-      incoming: incoming?.phase === "fading" ? incoming : current === season ? null : { season, phase: "loading" },
-      requested: season,
+      incoming: incoming?.phase === "fading" ? incoming : current === targetSrc ? null : { src: targetSrc, phase: "loading" },
+      requested: targetSrc,
     })
   }
 
@@ -45,8 +50,8 @@ const SeasonBackground = memo(function SeasonBackground({ season }: { season: Se
     setBackground((state) => {
       if (state.incoming !== completed) return state
       return {
-        current: completed.season,
-        incoming: state.requested === completed.season ? null : { season: state.requested, phase: "loading" },
+        current: completed.src,
+        incoming: state.requested === completed.src ? null : { src: state.requested, phase: "loading" },
         requested: state.requested,
       }
     })
@@ -56,38 +61,44 @@ const SeasonBackground = memo(function SeasonBackground({ season }: { season: Se
     const image = incomingImage.current
     if (incoming?.phase !== "loading" || !image?.decode) return
 
-    const request = ++requestNumber.current
-    const motion = window.matchMedia(REDUCED_MOTION)
-    let frame: number | undefined
+    let active = true
     void image.decode().then(() => {
-      if (requestNumber.current !== request) return
-      if (current === null || motion.matches) {
-        finish(incoming)
-        return
-      }
-
-      // Give the decoded layer a paint at zero opacity before starting the fade.
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => {
-          if (motion.matches) {
-            finish(incoming)
-            return
-          }
-          setBackground((state) => state.incoming === incoming
-            ? { ...state, incoming: { ...incoming, phase: "fading" } }
-            : state)
-        })
+      if (!active) return
+      setBackground((state) => state.incoming !== incoming ? state : {
+        ...state, incoming: { ...incoming, phase: "ready" },
       })
     }, () => {
-      if (requestNumber.current !== request) return
+      if (!active) return
       setBackground((state) => state.incoming === incoming ? { ...state, incoming: null } : state)
+      onError?.()
     })
 
-    return () => {
-      requestNumber.current += 1
-      if (frame !== undefined) window.cancelAnimationFrame(frame)
+    return () => { active = false }
+  }, [incoming, onError])
+
+  useLayoutEffect(() => {
+    if (incoming?.phase !== "ready" || !visible) return
+    const motion = window.matchMedia(REDUCED_MOTION)
+    if ((kind === "season" && current === null) || motion.matches) {
+      let active = true
+      void Promise.resolve().then(() => { if (active) finish(incoming) })
+      return () => { active = false }
     }
-  }, [current, finish, incoming])
+
+    // Give the decoded layer a paint at zero opacity before starting the fade.
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        if (motion.matches) {
+          finish(incoming)
+          return
+        }
+        setBackground((state) => state.incoming === incoming
+          ? { ...state, incoming: { ...incoming, phase: "fading" } }
+          : state)
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [current, finish, incoming, kind, visible])
 
   useLayoutEffect(() => {
     if (incoming?.phase !== "fading") return
@@ -105,22 +116,22 @@ const SeasonBackground = memo(function SeasonBackground({ season }: { season: Se
   }, [finish, incoming])
 
   return (
-    <div className="season-background" aria-hidden="true" style={{ "--season-background-fade": `${FADE_MS}ms` } as CSSProperties}>
-      {[current, incoming?.season].map((entry, index) => {
-        if (!entry) return null
+    <div className="season-background" data-background-kind={kind} aria-hidden="true" style={{ "--season-background-fade": `${FADE_MS}ms` } as CSSProperties}>
+      {[current, incoming?.src].map((src, index) => {
+        if (!src) return null
         const next = index === 1 ? incoming : null
         return (
           <Image
-            key={entry}
+            key={src}
             ref={next ? incomingImage : undefined}
-            src={backgrounds[entry]}
+            src={src}
             alt=""
             fill
             sizes="100vw"
             loading="eager"
             draggable={false}
             className="season-background-image"
-            data-season={entry}
+            data-background-src={src}
             data-layer={next?.phase ?? "current"}
             onTransitionEnd={(event) => {
               if (next?.phase === "fading" && event.propertyName === "opacity") finish(next)
@@ -129,6 +140,19 @@ const SeasonBackground = memo(function SeasonBackground({ season }: { season: Se
         )
       })}
     </div>
+  )
+}
+
+const SeasonBackground = memo(function SeasonBackground({ season, scene, onSceneError }: {
+  season: Season
+  scene?: Scene
+  onSceneError: () => void
+}) {
+  return (
+    <>
+      <BackgroundLayers targetSrc={backgrounds[season].src} kind="season" />
+      {scene && <BackgroundLayers key={scene.attempt} targetSrc={scene.src} kind="scene" visible={scene.visible} onError={onSceneError} />}
+    </>
   )
 })
 

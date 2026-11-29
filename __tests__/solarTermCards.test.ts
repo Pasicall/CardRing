@@ -30,3 +30,14 @@ test("每季六张牌共用同一张背面，正反面素材均存在", () => {
   }
   expect([...backs.values()]).toEqual([6, 6, 6, 6])
 })
+
+test("每张牌有唯一的详情背景，素材按全年节气顺序编号", () => {
+  const paths = CARDS.map((card) => card.detailBackgroundPath)
+  expect(new Set(paths).size).toBe(24)
+  for (const path of paths) {
+    expect(existsSync(join(process.cwd(), "public", path))).toBe(true)
+  }
+  expect(paths[6]).toBe("/assets/24cards_details/02_summer/07_立夏_换帘迎风_16比9_无字.png")
+  expect(paths[12]).toBe("/assets/24cards_details/03_autumn/13_立秋_驻足拾叶_16比9_无字.png")
+  expect(paths[18]).toBe("/assets/24cards_details/04_winter/19_立冬_补窗留暖_16比9_无字.png")
+})

@@ -1,6 +1,5 @@
 "use client"
 
-import Image from "next/image"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react"
 import { CARDS } from "@/data/solarTermCards"
@@ -9,6 +8,8 @@ import { useHandSwipe } from "@/hooks/useHandSwipe"
 import type { SwipeDirection, SwipeGuide, SwipeMode } from "@/lib/handSwipe"
 import { CENTER_MIN_X, CENTER_MAX_X, isInCenter } from "@/lib/handSwipe"
 import CardRing, { PIXELS_PER_CARD, wrapCardIndex } from "./CardRing"
+import CardReveal from "./CardReveal"
+import type { RevealPhase } from "./CardReveal"
 import PinchProgress from "./PinchProgress"
 import SeasonBackground from "./SeasonBackground"
 import SeasonEffects from "./SeasonEffects"
@@ -18,7 +19,19 @@ import type { PinchContext, PinchTarget } from "@/lib/pinch"
 const SNAP_DURATION_MS = 240
 const WHEEL_IDLE_MS = 150
 const SEASON_SETTLE_MS = 200
+const READING_MS = 2000
 const NARROW_GALLERY_QUERY = "(max-width: 767px)"
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
+
+type Reveal = {
+  slot: number
+  card: SolarTermCard
+  season: SolarTermCard["season"]
+  start: DOMRect | undefined
+  flip: boolean
+  faceReady: boolean
+  phase: RevealPhase
+}
 
 const gestureHints: Record<SwipeGuide, string> = {
   searching: "请举起一只手，让摄像头看到手掌",
@@ -41,6 +54,7 @@ function isNarrowGallery() {
 export default function CardGallery() {
   const viewportRef = useRef<HTMLDivElement>(null)
   const modeButtonRef = useRef<HTMLButtonElement>(null)
+  const sceneReturnRef = useRef<HTMLButtonElement>(null)
   const gestureButtonRef = useRef<HTMLButtonElement>(null)
   const focusModeButton = useRef(false)
   const positionRef = useRef(0)
@@ -50,9 +64,11 @@ export default function CardGallery() {
   const seasonTimerRef = useRef<number | null>(null)
   const draggingRef = useRef(false)
   const scrubPointerRef = useRef<number | null>(null)
-  const modeRef = useRef<"ring" | "detail">("ring")
+  const revealRef = useRef<Reveal | null>(null)
   const interactionRevision = useRef(0)
-  const [mode, setMode] = useState<"ring" | "detail">("ring")
+  const [reveal, setReveal] = useState<Reveal | null>(null)
+  const [sceneFailed, setSceneFailed] = useState(false)
+  const [sceneAttempt, setSceneAttempt] = useState(0)
   const [swipeMode, setSwipeMode] = useState<SwipeMode>("single")
   const [gestureSettingsOpen, setGestureSettingsOpen] = useState(false)
   const [position, setPosition] = useState(0)
@@ -75,7 +91,7 @@ export default function CardGallery() {
     const narrowScreen = window.matchMedia(NARROW_GALLERY_QUERY)
     const onWidthChange = () => {
       cancelSeasonCheck()
-      if (!narrowScreen.matches && modeRef.current === "ring") {
+      if (!narrowScreen.matches && revealRef.current === null) {
         showSeason(CARDS[wrapCardIndex(Math.round(positionRef.current))].season)
       }
       onChange()
@@ -84,14 +100,16 @@ export default function CardGallery() {
     return () => narrowScreen.removeEventListener("change", onWidthChange)
   }, [cancelSeasonCheck, showSeason])
   const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
+  const mode = reveal ? "detail" : "ring"
   const showBacks = mode === "ring" && !narrowGallery
-  const backgroundSeason = showBacks ? displaySeason : currentCard.season
+  const backgroundSeason = reveal?.season ?? (showBacks ? displaySeason : currentCard.season)
   const revealLabel = showBacks ? "翻开这张牌" : "查看大图"
   const currentCardTitle = `${currentCard.nameZh} · ${currentCard.sceneTitle}`
 
   const getPinchContext = useCallback((): PinchContext => ({
-    target: { view: modeRef.current, slot: Math.round(positionRef.current), revision: interactionRevision.current },
-    settled: !draggingRef.current && scrubPointerRef.current === null
+    target: { view: revealRef.current ? "detail" : "ring", slot: Math.round(positionRef.current), revision: interactionRevision.current },
+    settled: (revealRef.current === null || revealRef.current.phase === "scene")
+      && !draggingRef.current && scrubPointerRef.current === null
       && frameRef.current === null && wheelTimerRef.current === null
       && Math.abs(positionRef.current - Math.round(positionRef.current)) < 0.0001
       && Math.abs(positionRef.current - targetRef.current) < 0.0001,
@@ -132,7 +150,7 @@ export default function CardGallery() {
     cancelMotion()
     targetRef.current = target
     const from = positionRef.current
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const reducedMotion = window.matchMedia(REDUCED_MOTION)
     if (immediate || reducedMotion.matches || from === target) {
       updatePosition(target)
       checkSeason()
@@ -156,14 +174,15 @@ export default function CardGallery() {
     frameRef.current = requestAnimationFrame(animate)
   }, [cancelMotion, checkSeason, updatePosition])
 
-  function goToIndex(index: number, immediate = mode === "detail") {
+  function goToIndex(index: number, immediate = false) {
+    if (revealRef.current) return
     const cycle = Math.round((targetRef.current - index) / CARDS.length)
     goTo(index + cycle * CARDS.length, immediate)
   }
 
   const step = useCallback((direction: -1 | 1) => {
-    goTo(targetRef.current + direction, mode === "detail")
-  }, [goTo, mode])
+    if (!revealRef.current) goTo(targetRef.current + direction)
+  }, [goTo])
 
   const rotateTo = useCallback((next: number) => {
     interactionRevision.current += 1
@@ -172,9 +191,12 @@ export default function CardGallery() {
     updatePosition(next)
   }, [cancelMotion, updatePosition])
 
-  const snap = useCallback(() => goTo(Math.round(positionRef.current)), [goTo])
+  const snap = useCallback(() => {
+    if (!revealRef.current) goTo(Math.round(positionRef.current))
+  }, [goTo])
 
   const rotateWithWheel = useCallback((pixels: number) => {
+    if (revealRef.current) return
     rotateTo(positionRef.current + pixels / PIXELS_PER_CARD)
     wheelTimerRef.current = window.setTimeout(snap, WHEEL_IDLE_MS)
   }, [rotateTo, snap])
@@ -201,34 +223,96 @@ export default function CardGallery() {
   }, [checkSeason])
 
   function startScrub(event: PointerEvent<HTMLInputElement>) {
-    if (!event.isPrimary || event.button !== 0) return
+    if (revealRef.current || !event.isPrimary || event.button !== 0) return
     scrubPointerRef.current = event.pointerId
     goTo(Math.round(positionRef.current), true)
   }
 
   useEffect(() => {
+    if (reveal?.phase === "scene" && document.activeElement === viewportRef.current) {
+      sceneReturnRef.current?.focus({ preventScroll: true })
+    }
     if (!focusModeButton.current) return
     focusModeButton.current = false
-    modeButtonRef.current?.focus()
-  }, [mode])
+    modeButtonRef.current?.focus({ preventScroll: true })
+  }, [reveal?.phase])
 
-  const changeMode = useCallback((next: "ring" | "detail") => {
+  const updateReveal = useCallback((next: Reveal | null) => {
+    revealRef.current = next
+    setReveal(next)
+  }, [])
+
+  const beginReveal = useCallback(() => {
+    if (revealRef.current) return
     const slot = Math.round(positionRef.current)
-    modeRef.current = next
-    if (next === "ring" && !isNarrowGallery()) showSeason(CARDS[wrapCardIndex(slot)].season)
-    goTo(slot, true)
+    const card = CARDS[wrapCardIndex(slot)]
+    const flip = !isNarrowGallery()
+    const start = viewportRef.current?.querySelector('.card-ring-thumbnail[aria-current="true"]')?.getBoundingClientRect()
+    interactionRevision.current += 1
+    cancelMotion()
+    targetRef.current = slot
+    draggingRef.current = false
+    scrubPointerRef.current = null
+    setGestureSettingsOpen(false)
+    setSceneFailed(false)
+    setSceneAttempt(0)
+    viewportRef.current?.focus({ preventScroll: true })
+    updateReveal({ slot, card, season: flip ? displaySeasonRef.current : card.season, start, flip, faceReady: false, phase: "expanding" })
+  }, [cancelMotion, updateReveal])
+
+  const returnToRing = useCallback(() => {
+    const current = revealRef.current
+    if (!current) return
     focusModeButton.current = true
-    setMode(next)
-  }, [goTo, showSeason])
+    updateReveal(null)
+    if (!isNarrowGallery()) showSeason(current.card.season)
+    goTo(current.slot, true)
+  }, [goTo, showSeason, updateReveal])
+
+  useEffect(() => {
+    if (mode !== "detail") return
+    const cancel = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      event.preventDefault()
+      returnToRing()
+    }
+    window.addEventListener("keydown", cancel)
+    return () => window.removeEventListener("keydown", cancel)
+  }, [mode, returnToRing])
+
+  const advanceReveal = useCallback((current: Reveal, phase: RevealPhase, faceReady = current.faceReady) => {
+    if (revealRef.current !== current) return
+    updateReveal({ ...current, phase, faceReady })
+    if (phase === "holding" || phase === "scene") updatePosition(current.slot)
+  }, [updatePosition, updateReveal])
+
+  useEffect(() => {
+    if (!reveal || reveal.phase === "scene" || !reveal.faceReady) return
+    const motion = window.matchMedia(REDUCED_MOTION)
+    if (reveal.phase === "holding") {
+      const timer = window.setTimeout(() => advanceReveal(reveal, motion.matches ? "scene" : "dissolving"), READING_MS)
+      return () => window.clearTimeout(timer)
+    }
+    const finishIfReduced = () => {
+      if (motion.matches) advanceReveal(reveal, reveal.phase === "expanding" ? "holding" : "scene")
+    }
+    finishIfReduced()
+    motion.addEventListener("change", finishIfReduced)
+    return () => motion.removeEventListener("change", finishIfReduced)
+  }, [advanceReveal, reveal])
+
+  const handleSceneError = useCallback(() => setSceneFailed(true), [])
 
   const confirmPinch = useCallback((target: PinchTarget) => {
     const current = getPinchContext()
     if (!current.settled || !samePinchTarget(current.target, target)) return
-    changeMode(target.view === "ring" ? "detail" : "ring")
-  }, [changeMode, getPinchContext])
+    if (target.view === "ring") beginReveal()
+    else returnToRing()
+  }, [beginReveal, getPinchContext, returnToRing])
   const pinchControls = useMemo(() => ({ getContext: getPinchContext, onConfirm: confirmPinch }), [getPinchContext, confirmPinch])
 
   const onRingInteraction = useCallback((active: boolean) => {
+    if (revealRef.current) return
     draggingRef.current = active
     if (active) {
       interactionRevision.current += 1
@@ -244,17 +328,17 @@ export default function CardGallery() {
   const { videoRef, status: gestureStatus, guide, palmX, error: gestureError, pinch, start, stop } = useHandSwipe(onSwipe, swipeMode, pinchControls)
   const gestureEnabled = gestureStatus === "starting" || gestureStatus === "running"
   const pinchProgress = gestureStatus === "running" && pinch.phase === "holding"
-    && pinch.target?.view === mode && pinch.target.slot === Math.round(position) ? pinch.progress : null
+    && (!reveal || reveal.phase === "scene")
+    && pinch.target?.view === mode && pinch.target.slot === Math.round(position)
+    ? pinch.progress : null
   const centerHint = (guide === "centering" || guide === "returning" || guide === "ready") && palmX != null && !isInCenter(palmX)
     ? (palmX < CENTER_MIN_X ? "向右移到中间" : "向左移到中间") : null
-  const gestureHint = centerHint ?? (pinch.phase === "locked" ? "松开两指，再捏一次可切换牌环与大图"
-    : pinchProgress !== null ? (mode === "ring" ? "保持轻捏，正在翻开这张牌" : "保持轻捏，正在返回牌环")
+  const gestureHint = centerHint ?? (pinch.phase === "locked" ? "松开两指，再捏一次可切换牌环与场景"
+    : pinchProgress !== null ? "保持轻捏，正在翻开这张牌"
       : guide === "ready" && pinch.phase === "waiting-open" ? "先松开两指，再轻捏确认"
-        : guide === "ready" ? (mode === "ring" ? "左右挥手选牌，拇指与食指轻捏翻开" : "左右挥手选牌，再次轻捏，返回牌环")
+        : guide === "ready" ? "左右挥手选牌，拇指与食指轻捏翻开"
           : gestureHints[guide])
-  const keyboardHint = mode === "ring"
-    ? `← → 选牌 · Enter ${revealLabel}`
-    : "← → 换牌 · Esc 返回牌环"
+  const keyboardHint = `← → 选牌 · Enter ${revealLabel}`
   const footerHint = gestureStatus === "starting" ? "正在开启摄像头与加载模型…"
     : gestureStatus === "running" ? gestureHint
       : narrowGallery && mode === "ring" ? "左右滑动选牌"
@@ -268,7 +352,8 @@ export default function CardGallery() {
   }, [stop])
 
   function selectThumbnail(slot: number) {
-    if (slot === Math.round(positionRef.current)) changeMode("detail")
+    if (revealRef.current) return
+    if (slot === Math.round(positionRef.current)) beginReveal()
     else {
       goTo(slot)
       viewportRef.current?.focus({ preventScroll: true })
@@ -276,12 +361,19 @@ export default function CardGallery() {
   }
 
   function dragTo(next: number) {
+    if (revealRef.current) return
     viewportRef.current?.focus({ preventScroll: true })
     rotateTo(next)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (revealRef.current) {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        event.preventDefault()
+      }
+      return
+    }
     // Leave navigation keys on the slider and mode options to the browser.
     if (event.key !== "Escape" && event.target instanceof HTMLInputElement
       && (event.target.type === "range" || event.target.type === "radio")) return
@@ -298,9 +390,9 @@ export default function CardGallery() {
         goToIndex(event.key === "Home" ? 0 : CARDS.length - 1)
         break
       case "Enter":
-        if (mode === "ring" && viewportRef.current?.contains(event.target as Node)) {
+        if (viewportRef.current?.contains(event.target as Node)) {
           event.preventDefault()
-          changeMode("detail")
+          beginReveal()
         }
         break
       case "Escape":
@@ -308,17 +400,18 @@ export default function CardGallery() {
           event.preventDefault()
           setGestureSettingsOpen(false)
           gestureButtonRef.current?.focus()
-        } else if (mode === "detail") {
-          event.preventDefault()
-          changeMode("ring")
         }
         break
     }
   }
 
   return (
-    <main className="card-gallery" aria-labelledby="gallery-title" onKeyDown={handleKeyDown}>
-      <SeasonBackground season={backgroundSeason} />
+    <main className="card-gallery" aria-label="卡片画廊" onKeyDown={handleKeyDown}>
+      <SeasonBackground
+        season={backgroundSeason}
+        scene={reveal ? { src: reveal.card.detailBackgroundPath, visible: reveal.phase === "scene", attempt: sceneAttempt } : undefined}
+        onSceneError={handleSceneError}
+      />
       <header className="gallery-header">
         {/* <div className="gallery-heading">
           <p className="gallery-brand">CYBER TAROT</p>
@@ -334,47 +427,80 @@ export default function CardGallery() {
         role="region"
         aria-roledescription="轮播"
         aria-label="二十四节气卡片画廊"
-        aria-describedby="gallery-hint"
+        aria-describedby={reveal ? undefined : "gallery-hint"}
         tabIndex={0}
       >
         <SeasonEffects season={displaySeason} visible={showBacks} />
-        <figure className="gallery-slide">
-          {mode === "ring" ? (
+        {(!reveal || reveal.phase === "expanding") && (
+          <figure
+            className="gallery-slide"
+            inert={reveal !== null}
+            aria-hidden={reveal ? true : undefined}
+            data-revealing={reveal?.faceReady || undefined}
+          >
             <CardRing
               position={position}
-              showBacks={showBacks}
+              showBacks={reveal?.flip ?? showBacks}
               onDrag={dragTo}
               onSnap={snap}
               onWheel={rotateWithWheel}
               onSelect={selectThumbnail}
               onInteractionChange={onRingInteraction}
-              pinchProgress={pinchProgress}
+              pinchProgress={reveal ? null : pinchProgress}
             />
-          ) : (
-            <div className="gallery-artwork">
-              <Image
-                key={currentCard.id}
-                src={currentCard.imagePath}
-                alt={currentCardTitle}
-                fill
-                sizes="(max-width: 640px) calc(100vw - 40px), 600px"
-                className="gallery-image"
-                loading="eager"
-                draggable={false}
-              />
-            </div>
-          )}
-          {!showBacks && (
-            <figcaption className="gallery-caption">
-              <p className="gallery-season">{currentCard.season}</p>
-              <h2>{currentCard.nameZh}</h2>
-              <p className="gallery-scene-title" lang="zh-CN">{currentCard.sceneTitle}</p>
-            </figcaption>
-          )}
-        </figure>
+            {!(reveal?.flip ?? showBacks) && (
+              <figcaption className="gallery-caption">
+                <p className="gallery-season">{currentCard.season}</p>
+                <h2>{currentCard.nameZh}</h2>
+                <p className="gallery-scene-title" lang="zh-CN">{currentCard.sceneTitle}</p>
+              </figcaption>
+            )}
+          </figure>
+        )}
       </div>
 
-      <footer className="gallery-footer">
+      {reveal && reveal.phase !== "scene" && (
+        <CardReveal
+          card={reveal.card}
+          start={reveal.start}
+          flip={reveal.flip}
+          ready={reveal.faceReady}
+          phase={reveal.phase}
+          onReady={() => {
+            if (reveal.faceReady) return
+            advanceReveal(reveal, window.matchMedia(REDUCED_MOTION).matches ? "holding" : "expanding", true)
+          }}
+          onError={() => { if (!reveal.faceReady) advanceReveal(reveal, "scene") }}
+          onMotionEnd={() => {
+            if (reveal.phase === "expanding" && reveal.faceReady) advanceReveal(reveal, "holding")
+            if (reveal.phase === "dissolving") advanceReveal(reveal, "scene")
+          }}
+        />
+      )}
+
+      {reveal?.phase === "scene" && (
+        <div className="gallery-scene-controls">
+          {sceneFailed && <p role="alert">场景加载失败</p>}
+          {sceneFailed && (
+            <button type="button" onClick={() => {
+              sceneReturnRef.current?.focus()
+              setSceneFailed(false)
+              setSceneAttempt((attempt) => attempt + 1)
+            }}>重试</button>
+          )}
+          <button
+            type="button"
+            ref={sceneReturnRef}
+            data-pinch-active={pinchProgress !== null || undefined}
+            onClick={returnToRing}
+          >
+            返回牌环
+            {pinchProgress !== null && <PinchProgress progress={pinchProgress} />}
+          </button>
+        </div>
+      )}
+
+      <footer className="gallery-footer" inert={reveal !== null} aria-hidden={reveal ? true : undefined}>
         <div
           className="gallery-deck-track"
           style={{
@@ -405,12 +531,10 @@ export default function CardGallery() {
               type="button"
               ref={modeButtonRef}
               className="gallery-mode-button"
-              data-pinch-active={mode === "detail" && pinchProgress !== null ? true : undefined}
               aria-controls="gallery-viewport"
-              onClick={() => changeMode(mode === "ring" ? "detail" : "ring")}
+              onClick={beginReveal}
             >
-              {mode === "ring" ? revealLabel : "返回牌环"}
-              {mode === "detail" && pinchProgress !== null && <PinchProgress progress={pinchProgress} />}
+              {revealLabel}
             </button>
             <button type="button" className="gallery-arrow" aria-label="下一张" aria-controls="gallery-viewport" onClick={() => step(1)}>
               <span aria-hidden="true">→</span>
