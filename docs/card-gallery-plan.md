@@ -1,4 +1,6 @@
-# CyberTarot 卡片画廊改造方案
+# 廿四有声卡片画廊改造方案
+
+这是旧塔罗牌版从占卜页迁移到画廊的历史方案。当前版本使用[二十四节气牌数据](../src/data/solarTermCards.ts)，交互见[牌环指南](ring-gallery-guide.md)。
 
 ## 改造目标
 
@@ -8,7 +10,7 @@
 
 新增 `src/components/CardGallery.tsx`，作为负责滚动和翻页的客户端组件。
 
-- **数据与顺序**　从 [卡片数据](../src/data/cards.ts) 读取 `CARDS`。沿用现有的大阿卡纳、权杖、圣杯、宝剑、星币顺序，通过 `imagePath` 加载牌面，以 `nameZh` 和 `nameEn` 显示牌名。
+- **数据与顺序**　从当时的塔罗牌数据读取 `CARDS`。沿用大阿卡纳、权杖、圣杯、宝剑、星币顺序，通过 `imagePath` 加载牌面，以 `nameZh` 和 `nameEn` 显示牌名。
 - **滑动与吸附**　使用横向滚动容器，设置 `display: flex`、`overflow-x: auto` 和 `scroll-snap-type: x mandatory`。每个卡片项设置 `flex: 0 0 100%` 和 `scroll-snap-align: center`，让松手后的牌面停在视口中央。
 - **牌面布局**　让图片在可用宽高内按比例缩放，设置 `object-fit: contain`，并为牌名、页码和按钮预留空间。优先加载首张牌，其余图片按需加载。
 - **翻页与计数**　在画廊底部显示“上一张”“下一张”和当前位置。按钮滚动到相邻卡片，页码根据实际滚动位置更新，总数取 `CARDS.length`。到达首张时禁用“上一张”，到达末张时禁用“下一张”。
@@ -24,7 +26,7 @@
 
 ## 三、清理旧功能
 
-1. 首页切换后，移除前端对 [解读接口](../src/app/api/reading/route.ts) 和 [密钥验证接口](../src/app/api/verify-key/route.ts) 的调用，再删除这两个路由。
+1. 首页切换后，移除前端对 `/api/reading` 和 `/api/verify-key` 的调用，再删除这两个路由。
 2. 检查占卜状态管理、抽牌逻辑、AI 客户端及旧界面组件的引用，删除已无调用的代码。保留画廊使用的卡片数据、类型和图片。
 3. 更新 [项目说明](../README.md) 中的功能介绍和启动步骤，移除旧流程所需的密钥配置说明。将 [牌库页面测试](../__tests__/app/cards.test.tsx) 中针对筛选和详情弹窗的用例替换为画廊与入口跳转的测试。
 

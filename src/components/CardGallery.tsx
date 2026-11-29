@@ -414,7 +414,7 @@ export default function CardGallery() {
       />
       <header className="gallery-header">
         {/* <div className="gallery-heading">
-          <p className="gallery-brand">CYBER TAROT</p>
+          <p className="gallery-brand">廿四有声</p>
           <h1 id="gallery-title">卡片画廊</h1>
         </div> */}
         {/* <p className="gallery-collection">{CARDS.length} 张牌</p> */}

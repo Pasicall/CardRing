@@ -1,4 +1,4 @@
-# CyberTarot — 牌库页设计指南
+# 廿四有声 — 牌库页设计指南
 
 > 覆盖设计系统 Master 中与牌库页相关的规则
 > 路由: `/cards` | 文件名: `app/cards/page.tsx`

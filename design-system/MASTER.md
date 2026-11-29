@@ -1,7 +1,7 @@
-# CyberTarot 赛博占卜师 — Design System Master
+# 廿四有声 — 设计系统
 
 > 基于 ui-ux-pro-max 设计智能引擎生成
-> 生成日期: 2026-07-14 | 项目: CyberTarot (Next.js + R3F + Framer Motion)
+> 生成日期 2026-07-14。此文档记录旧版占卜界面的设计，现行画廊见 [README](../README.md)。
 
 ---
 
@@ -119,7 +119,7 @@
 
 ### 3.1b 排版规范（P0-A 新增）
 
-- Hero 混排：上置 `CYBER TAROT 2077`（Orbitron xs, tracking 0.5em, cyan/70）→ 下置「赛博占卜师」（Noto Serif SC 700, `clamp(44px, 8vw, 84px)`, tracking 0.12em）
+- Hero 混排：上置眉题（Orbitron xs, tracking 0.5em, cyan/70）→ 下置项目名称「廿四有声」（Noto Serif SC 700, `clamp(44px, 8vw, 84px)`, tracking 0.12em）
 - 解读正文 `reading-prose`：line-height 1.9、letter-spacing 0.02em、max-width 65ch（"书感"）
 - PullQuote：衬线居中 + 两侧月光金饰线（1.75rem 渐变线, opacity 0.6）
 - 首字下沉 `drop-cap`：`:first-letter` 3em 衬线 cyan 700 float left
@@ -411,7 +411,7 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 │  │  CardMesh ×3 (过去/现状/未来)      │  │ ← 懒加载
 │  └────────────────────────────────────┘  │
 │                                         │
-│  ── 赛博占卜师的解读 ────                │
+│  ── 解读 ────                │
 │  ReadingStream (逐段浮现)               │ ← Framer Motion
 │                                         │
 │  [ 🔄 再来一次 ]                        │ ← 底部 CTA
@@ -609,5 +609,5 @@ className="mx-auto max-w-5xl px-4 pt-24 pb-16"
 
 ---
 
-> 本设计系统作为 CyberTarot 项目的全局设计规则源。
+> 本设计系统保留了廿四有声早期的全局设计规则。
 > 各页面如有特殊覆盖需求，在 `design-system/pages/<page>.md` 中定义。

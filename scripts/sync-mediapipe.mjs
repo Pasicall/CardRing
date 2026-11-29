@@ -10,7 +10,7 @@ cpSync(new URL("node_modules/@mediapipe/tasks-vision/wasm/", root), target, { re
 // Next.js treats that console.error as an application error in development.
 // Route INFO at the SDK boundary without changing the app's global console.
 const originalStderr = "var err = console.error.bind(console);"
-const runtimeStderr = `// CyberTarot: preserve stderr errors; classify TFLite INFO messages correctly.
+const runtimeStderr = `// Preserve stderr errors; classify TFLite INFO messages correctly.
 var err = function(...args) {
   if (typeof args[0] === "string" && args[0].startsWith("INFO: ")) {
     console.info(...args);
@@ -18,7 +18,7 @@ var err = function(...args) {
     console.error(...args);
   }
 };
-// End CyberTarot stderr routing.`
+// End stderr routing.`
 
 for (const name of readdirSync(target).filter((name) => name.endsWith(".js"))) {
   const path = new URL(name, target)

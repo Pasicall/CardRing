@@ -1,10 +1,9 @@
 {
-  "name": "cybertarot",
+  "name": "nian-si-you-sheng",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/compress-cards.mjs",
     "build:webpack": "next build --webpack",
     "build": "next build --webpack",
     "start": "next start",

@@ -48,8 +48,12 @@ export const viewport: Viewport = {
 }
 
 /* ===== SEO / 社交元数据 ===== */
-const galleryTitle = "CyberTarot 二十四节气卡片画廊"
+const galleryName = "廿四有声"
+const galleryTitle = `${galleryName} · 二十四节气卡片画廊`
 const galleryDescription = "沿着春夏秋冬浏览二十四节气卡片，翻开牌面，欣赏每个节气的画面。"
+const productionDomain = process.env.VERCEL_PROJECT_PRODUCTION_URL
+const siteUrl = process.env.NEXT_PUBLIC_APP_URL
+  || (productionDomain ? `https://${productionDomain}` : "https://cybertarot.vercel.app")
 const coverCard = CARDS[0]
 const coverImage = {
   url: coverCard.imagePath,
@@ -59,21 +63,20 @@ const coverImage = {
 }
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL || "https://cybertarot.vercel.app",
-  ),
+  metadataBase: new URL(siteUrl),
   title: {
     default: galleryTitle,
-    template: `%s — ${galleryTitle}`,
+    template: `%s — ${galleryName}`,
   },
   description: galleryDescription,
-  keywords: ["二十四节气", "节气卡片", "四季", "卡片画廊", "CyberTarot"],
+  applicationName: galleryName,
+  keywords: [galleryName, "二十四节气", "节气卡片", "四季", "卡片画廊"],
   openGraph: {
     title: galleryTitle,
     description: galleryDescription,
     type: "website",
     locale: "zh_CN",
-    siteName: "CyberTarot",
+    siteName: galleryName,
     images: [coverImage],
   },
   twitter: {

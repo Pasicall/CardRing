@@ -147,7 +147,7 @@ if (ENVIRONMENT_IS_WEB || ENVIRONMENT_IS_WORKER) {
 
 var out = console.log.bind(console);
 
-// CyberTarot: preserve stderr errors; classify TFLite INFO messages correctly.
+// Preserve stderr errors; classify TFLite INFO messages correctly.
 var err = function(...args) {
   if (typeof args[0] === "string" && args[0].startsWith("INFO: ")) {
     console.info(...args);
@@ -155,7 +155,7 @@ var err = function(...args) {
     console.error(...args);
   }
 };
-// End CyberTarot stderr routing.
+// End stderr routing.
 
 // end include: shell.js
 // include: preamble.js

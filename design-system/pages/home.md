@@ -1,4 +1,4 @@
-# CyberTarot — 首页设计指南
+# 廿四有声 — 首页设计指南
 
 > 覆盖设计系统 Master 中与首页相关的规则
 > 路由: `/` | 文件名: `app/page.tsx`
@@ -26,7 +26,7 @@
 ```
 Hero 区（顶部）：
   ┌─────────────────────────────────────┐
-  │  🎴 CyberTarot 2077     [Nav]       │ ← Navbar fixed top
+  │  🎴 廿四有声            [Nav]       │ ← Navbar fixed top
   │  "在数据的洪流中，寻找你的命运"        │ ← Hero 标语
   └─────────────────────────────────────┘
 
@@ -47,7 +47,7 @@ Hero 区（顶部）：
 
 解读区（流式）：
   ┌─────────────────────────────────────┐
-  │  ── 赛博占卜师的解读 ──              │
+  │  ── 解读 ──              │
   │  📜 段落 1 (fade-in)                 │ ← Framer Motion
   │  📜 段落 2 (fade-in)                 │
   │  📜 段落 3 ...                       │
@@ -106,7 +106,7 @@ Hero 区（顶部）：
 ## 美化更新（2026-07-25，美化方案 P0-A/B/C + P1-D + P2-G）
 
 ### Hero
-- 混排：`CYBER TAROT 2077`（Orbitron xs, tracking 0.5em）+「赛博占卜师」（Noto Serif SC 700, clamp(44px,8vw,84px), tracking 0.12em）
+- 混排：眉题（Orbitron xs, tracking 0.5em）+「廿四有声」（Noto Serif SC 700, clamp(44px,8vw,84px), tracking 0.12em）
 - 背景 SacredGeometry(hexagram)，月光金，opacity 0.06，120s 缓转
 - 副标题衬线化 + tracking 0.3em
 
