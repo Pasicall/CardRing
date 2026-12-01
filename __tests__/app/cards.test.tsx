@@ -20,15 +20,19 @@ jest.mock("next/navigation", () => ({
 import { redirect } from "next/navigation"
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)"
+const desktopIntroQuery = "(min-width: 768px) and (any-pointer: fine)"
+const readingMs = 900
 let reducedMotion: boolean
+let desktopIntro: boolean
 
 beforeEach(() => {
   jest.clearAllMocks()
   reducedMotion = true
+  desktopIntro = false
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: jest.fn((query: string) => ({
-      matches: query === reducedMotionQuery && reducedMotion,
+      matches: (query === reducedMotionQuery && reducedMotion) || (query === desktopIntroQuery && desktopIntro),
       addEventListener: jest.fn(),
       removeEventListener: jest.fn(),
     })),
@@ -110,6 +114,48 @@ describe("首页卡片画廊", () => {
     }
   })
 
+  test.each([true, false])("桌面开场锁定输入，并在退场后把焦点交给牌环（支持遮罩 %s）", (supportsMask) => {
+    jest.useFakeTimers()
+    reducedMotion = false
+    desktopIntro = true
+    const originalCSS = Object.getOwnPropertyDescriptor(window, "CSS")
+    Object.defineProperty(window, "CSS", {
+      configurable: true,
+      value: { registerProperty: jest.fn(), supports: () => supportsMask },
+    })
+    try {
+      const { container } = render(<HomePage />)
+      const start = screen.getByRole("button", { name: "开始" })
+      fireEvent.click(start)
+      fireEvent.click(start)
+      const intro = container.querySelector(".intro")!
+      const gallery = container.querySelector(".card-gallery")
+      const animation = supportsMask ? "intro-blinds" : "intro-short-fade"
+      expect(intro).toHaveAttribute("data-desktop-exit", animation)
+      expect(intro).toHaveAttribute("inert")
+      expect(gallery).toHaveAttribute("inert")
+      expect(container.querySelectorAll(".card-gallery")).toHaveLength(1)
+
+      const animationEnd = (target: Element, animationName: string) => {
+        fireEvent(target, Object.assign(new Event("animationend", { bubbles: true }), { animationName }))
+      }
+      animationEnd(start, animation)
+      animationEnd(intro, "intro-drop")
+      expect(intro).toBeInTheDocument()
+      if (supportsMask) animationEnd(intro, animation)
+      else act(() => jest.runOnlyPendingTimers())
+
+      expect(intro).not.toBeInTheDocument()
+      expect(container.querySelector(".card-gallery")).toBe(gallery)
+      expect(gallery).not.toHaveAttribute("inert")
+      expect(screen.getByRole("region", { name: "二十四节气卡片画廊" })).toHaveFocus()
+    } finally {
+      if (originalCSS) Object.defineProperty(window, "CSS", originalCSS)
+      else Reflect.deleteProperty(window, "CSS")
+      jest.useRealTimers()
+    }
+  })
+
   test("桌面初始显示 13 张牌背和序号，首尾可循环", () => {
     const { viewport, previous, next } = setupGallery()
     const front = screen.getByRole("button", { name: "翻开第 1 张" })
@@ -129,6 +175,30 @@ describe("首页卡片画廊", () => {
     expect(screen.getByRole("status")).toHaveTextContent("24 / 24")
     fireEvent.click(next)
     expect(screen.getByRole("status")).toHaveTextContent("1 / 24")
+  })
+
+  test("宣纸底栏标出节气和中文序号，为读屏提供完整的位置", () => {
+    desktopIntro = true
+    const { viewport, next } = setupGallery()
+    const slider = screen.getByRole("slider", { name: "跳转到牌组位置" })
+    const status = screen.getByRole("status")
+    expect(document.querySelectorAll(".gallery-deck-mark")).toHaveLength(24)
+    expect(document.querySelector(".gallery-deck-marks")).toHaveAttribute("aria-hidden", "true")
+    expect(Array.from(document.querySelectorAll(".gallery-deck-season"), (label) => label.textContent))
+      .toEqual(["春", "夏", "秋", "冬"])
+
+    fireEvent.change(slider, { target: { value: "18" } })
+    expect(slider).toHaveAttribute("aria-valuetext", "霜降，第十八张，共二十四张")
+    expect(status.querySelector(".sr-only")).toHaveTextContent("霜降，第十八张，共二十四张")
+    expect(status.querySelector(".gallery-position-label")).toHaveTextContent("霜降 · 十八 / 廿四")
+    expect(viewport.closest("main")).toHaveStyle({ "--season-accent": "#C9A04A" })
+
+    fireEvent.change(slider, { target: { value: "24" } })
+    expect(slider).toHaveAttribute("aria-valuetext", "大寒，第二十四张，共二十四张")
+    expect(status.querySelector(".gallery-position-label")).toHaveTextContent("大寒 · 廿四 / 廿四")
+    fireEvent.click(next)
+    expect(status.querySelector(".gallery-position-label")).toHaveTextContent("立春 · 一 / 廿四")
+    expect(viewport.closest("main")).toHaveStyle({ "--season-accent": "#819965" })
   })
 
   test("点击侧牌先选中，再点击前方牌查看大图", () => {
@@ -345,7 +415,7 @@ describe("首页卡片画廊", () => {
         .toHaveAttribute("data-background-src", CARDS[1].detailBackgroundPath)
       expect(controls.getContext().settled).toBe(false)
       await loadFace()
-      act(() => jest.advanceTimersByTime(2000))
+      act(() => jest.advanceTimersByTime(readingMs))
       feedback = { phase: "holding", progress: 0.7, target: controls.getContext().target }
       rendered.rerender(<HomePage />)
       expect(screen.getByRole("button", { name: "返回牌环" })).toHaveAttribute("data-pinch-active", "true")
@@ -566,7 +636,7 @@ describe("揭牌动效与节气场景", () => {
 
     motionEnd()
     expect(revealLayer()).toHaveAttribute("data-phase", "holding")
-    advance(1999)
+    advance(readingMs - 1)
     expect(revealLayer()).toHaveAttribute("data-phase", "holding")
     expect(revealFace()).toBe(face)
     advance(1)
@@ -594,7 +664,7 @@ describe("揭牌动效与节气场景", () => {
     expect(scene()).toHaveAttribute("data-background-src", CARDS[7].detailBackgroundPath)
     await loadFace()
     motionEnd()
-    advance(2000)
+    advance(readingMs)
     await resolve(3)
     motionEnd()
     finishFade()
@@ -609,7 +679,7 @@ describe("揭牌动效与节气场景", () => {
     fireEvent.click(confirm)
     await loadFace()
     motionEnd()
-    advance(2000)
+    advance(readingMs)
     motionEnd()
     expect(revealFace()).not.toBeInTheDocument()
     expect(scene()).toHaveAttribute("data-layer", "loading")
@@ -629,7 +699,7 @@ describe("揭牌动效与节气场景", () => {
     await act(async () => decodes[1].reject())
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument()
     await loadFace()
-    advance(2000)
+    advance(readingMs)
     expect(season()).toBe(spring)
     expect(scene()).not.toBeInTheDocument()
     expect(screen.getByRole("alert")).toHaveTextContent("场景加载失败")
@@ -642,14 +712,14 @@ describe("揭牌动效与节气场景", () => {
     expect(season()).toBe(spring)
   })
 
-  test("减少动态效果时 Enter 直接进入阅读，仍停满两秒再直接显示场景", async () => {
+  test("减少动态效果时 Enter 直接进入阅读，停满阅读时长再直接显示场景", async () => {
     const { viewport } = setupGallery()
     await resolve(0)
     fireEvent.keyDown(viewport, { key: "Enter" })
     await resolve(1)
     await loadFace()
     expect(revealLayer()).toHaveAttribute("data-phase", "holding")
-    advance(1999)
+    advance(readingMs - 1)
     expect(scene()).toHaveAttribute("data-layer", "ready")
     expect(revealFace()).toBeVisible()
     await act(async () => { jest.advanceTimersByTime(1) })
@@ -664,7 +734,7 @@ describe("揭牌动效与节气场景", () => {
     fireEvent.click(confirm)
     await loadFace()
     if (phase !== "expanding") motionEnd()
-    if (phase === "dissolving") advance(2000)
+    if (phase === "dissolving") advance(readingMs)
     expect(revealLayer()).toHaveAttribute("data-phase", phase)
     fireEvent.keyDown(viewport, { key: "Escape" })
     expect(revealFace()).not.toBeInTheDocument()

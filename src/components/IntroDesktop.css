@@ -1,0 +1,150 @@
+@property --intro-orbit-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.intro-cards[data-intro-stage] {
+  container-type: size;
+  --intro-card-width: min(clamp(58px, 8vw, 116px), 14dvh);
+  --intro-ring-center-y: calc(clamp(24px, 6cqh, 64px) / -2);
+  --intro-ring-radius-x: min(37cqw, 500px, 61cqh, calc(50cqw - var(--intro-card-width) * 0.6 - 16px));
+  --intro-ring-radius-y: min(35cqh, calc(50cqh + var(--intro-ring-center-y) - var(--intro-card-width) * 0.86 - 16px));
+  --intro-arc-radius: min(38cqw, 480px);
+}
+
+.intro:has(.intro-cards[data-intro-stage]) .intro-ring-track {
+  display: none;
+}
+
+.intro:has(.intro-cards[data-intro-stage]) .intro-foreground {
+  pointer-events: none;
+}
+
+.intro:has(.intro-cards[data-intro-stage]) .intro-start {
+  pointer-events: auto;
+}
+
+.intro-cards[data-intro-stage] .intro-card {
+  --land-x: calc(var(--intro-arc-radius) * var(--intro-land-x));
+  --move-x: calc(var(--intro-ring-radius-x) * var(--intro-ring-x) - var(--land-x));
+  --move-y: calc(var(--intro-ring-center-y) + var(--intro-ring-radius-y) * var(--intro-ring-y) - var(--intro-land-y));
+  --mid-x: calc(var(--move-x) / 2);
+  --mid-y: calc(var(--move-y) / 2);
+
+  z-index: var(--intro-card-order);
+  transform: translate(-50%, -50%);
+}
+
+.intro-cards[data-intro-stage] .intro-card[data-orbit] {
+  --mid-x: calc(var(--intro-ring-radius-x) * var(--intro-orbit-side) - var(--land-x));
+  --mid-y: calc(var(--intro-ring-center-y) - var(--intro-ring-radius-y) * 0.42 - var(--intro-land-y));
+}
+
+.intro-card-move {
+  position: absolute;
+  inset: 0;
+}
+
+.intro-cards[data-intro-stage] .intro-card-drop {
+  opacity: 1;
+  background: none;
+  box-shadow: none;
+  animation: intro-drop-to-arc var(--intro-drop-duration) cubic-bezier(0.21, 0.64, 0.24, 1) var(--intro-drop-delay) both;
+}
+
+.intro-card-hit,
+.intro-card-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.intro-card-face {
+  background: #ede5d6;
+  box-shadow:
+    0 6px 18px rgb(54 42 28 / 14%),
+    0 1px 4px rgb(54 42 28 / 10%),
+    0 0 0 1px rgb(130 112 90 / 16%);
+  pointer-events: none;
+}
+
+.intro-cards[data-intro-stage="forming"] .intro-card-move {
+  animation: intro-form-ring var(--intro-form-duration) var(--intro-form-delay) both;
+}
+
+.intro-cards[data-intro-stage="ready"] .intro-card-move {
+  transform: translate(var(--move-x), var(--move-y));
+}
+
+.intro[data-desktop-exit] .intro-cards[data-intro-stage] :is(.intro-card-drop, .intro-card-move) {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .intro-cards[data-orbit-ready] {
+    animation: intro-orbit 120s linear infinite;
+  }
+
+  .intro-cards[data-orbit-ready] .intro-card {
+    --intro-current-angle: calc(var(--intro-slot-angle) + var(--intro-orbit-angle));
+
+    translate:
+      calc(var(--intro-ring-radius-x) * (cos(var(--intro-current-angle)) - cos(var(--intro-slot-angle))))
+      calc(var(--intro-ring-radius-y) * (sin(var(--intro-current-angle)) - sin(var(--intro-slot-angle))));
+  }
+
+  .intro-cards[data-orbit-ready]:has(.intro-card-hit:hover),
+  .intro[data-desktop-exit] .intro-cards[data-orbit-ready] {
+    animation-play-state: paused;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .intro:not([data-desktop-exit]) .intro-cards[data-intro-stage="ready"] .intro-card-hit {
+    pointer-events: auto;
+  }
+
+  .intro-cards[data-intro-stage="ready"] .intro-card-face {
+    transition: transform 180ms ease-out;
+  }
+
+  .intro-cards[data-intro-stage="ready"] .intro-card:has(.intro-card-hit:hover),
+  .intro-cards[data-intro-stage="ready"] .intro-card[data-preview-frozen] {
+    z-index: 25;
+  }
+
+  .intro-cards[data-intro-stage="ready"] .intro-card-hit:hover .intro-card-face {
+    transform: scale(1.5);
+    transition-duration: 160ms;
+  }
+}
+
+@keyframes intro-orbit {
+  from { --intro-orbit-angle: 0deg; }
+  to { --intro-orbit-angle: 360deg; }
+}
+
+@keyframes intro-drop-to-arc {
+  from {
+    transform: translate(calc(var(--land-x) + var(--intro-drop-drift)), calc(-50cqh - var(--intro-card-width) - 12px))
+      rotate(var(--intro-enter-angle));
+  }
+  to {
+    transform: translate(var(--land-x), var(--intro-land-y)) rotate(var(--intro-land-angle));
+  }
+}
+
+@keyframes intro-form-ring {
+  from {
+    transform: translate(0, 0);
+    animation-timing-function: cubic-bezier(0.38, 0, 0.7, 0.8);
+  }
+  50% {
+    transform: translate(var(--mid-x), var(--mid-y));
+    animation-timing-function: cubic-bezier(0.25, 0.28, 0.32, 1);
+  }
+  to {
+    transform: translate(var(--move-x), var(--move-y));
+  }
+}

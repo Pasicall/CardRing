@@ -19,9 +19,17 @@ import type { PinchContext, PinchTarget } from "@/lib/pinch"
 const SNAP_DURATION_MS = 240
 const WHEEL_IDLE_MS = 150
 const SEASON_SETTLE_MS = 200
-const READING_MS = 2000
+const READING_MS = 900
 const NARROW_GALLERY_QUERY = "(max-width: 767px)"
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
+export const DESKTOP_GALLERY_QUERY = "(min-width: 768px) and (any-pointer: fine)"
+const SEASON_ACCENTS: Record<SolarTermCard["season"], string> = {
+  春季: "#819965",
+  夏季: "#528477",
+  秋季: "#C9A04A",
+  冬季: "#7C95AE",
+}
+const CHINESE_DIGITS = "〇一二三四五六七八九"
 
 type Reveal = {
   slot: number
@@ -51,8 +59,27 @@ function isNarrowGallery() {
   return window.matchMedia(NARROW_GALLERY_QUERY).matches
 }
 
-export default function CardGallery() {
+function subscribeToDesktopGallery(onChange: () => void) {
+  const desktop = window.matchMedia(DESKTOP_GALLERY_QUERY)
+  desktop.addEventListener("change", onChange)
+  return () => desktop.removeEventListener("change", onChange)
+}
+
+function isDesktopGallery() {
+  return window.matchMedia(DESKTOP_GALLERY_QUERY).matches
+}
+
+function formatCardNumber(number: number, compact = false) {
+  const tens = Math.floor(number / 10)
+  const ones = number % 10
+  if (tens === 0) return CHINESE_DIGITS[ones]
+  const prefix = compact && tens === 2 && ones !== 0 ? "廿" : `${tens === 1 ? "" : CHINESE_DIGITS[tens]}十`
+  return prefix + (ones === 0 ? "" : CHINESE_DIGITS[ones])
+}
+
+export default function CardGallery({ introEntering = false }: { introEntering?: boolean }) {
   const viewportRef = useRef<HTMLDivElement>(null)
+  const focusAfterIntro = useRef(introEntering)
   const modeButtonRef = useRef<HTMLButtonElement>(null)
   const sceneReturnRef = useRef<HTMLButtonElement>(null)
   const gestureButtonRef = useRef<HTMLButtonElement>(null)
@@ -77,6 +104,12 @@ export default function CardGallery() {
   const [displaySeason, setDisplaySeason] = useState(currentCard.season)
   const displaySeasonRef = useRef(displaySeason)
 
+  useEffect(() => {
+    if (introEntering || !focusAfterIntro.current) return
+    focusAfterIntro.current = false
+    viewportRef.current?.focus({ preventScroll: true })
+  }, [introEntering])
+
   const showSeason = useCallback((season: SolarTermCard["season"]) => {
     displaySeasonRef.current = season
     setDisplaySeason(season)
@@ -100,11 +133,16 @@ export default function CardGallery() {
     return () => narrowScreen.removeEventListener("change", onWidthChange)
   }, [cancelSeasonCheck, showSeason])
   const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
+  const desktopGallery = useSyncExternalStore(subscribeToDesktopGallery, isDesktopGallery, () => false)
   const mode = reveal ? "detail" : "ring"
   const showBacks = mode === "ring" && !narrowGallery
   const backgroundSeason = reveal?.season ?? (showBacks ? displaySeason : currentCard.season)
   const revealLabel = showBacks ? "翻开这张牌" : "查看大图"
   const currentCardTitle = `${currentCard.nameZh} · ${currentCard.sceneTitle}`
+  const cardPosition = currentIndex + 1
+  const positionDescription = desktopGallery
+    ? `${currentCard.nameZh}，第${formatCardNumber(cardPosition)}张，共${formatCardNumber(CARDS.length)}张`
+    : `第 ${cardPosition} 张，共 ${CARDS.length} 张`
 
   const getPinchContext = useCallback((): PinchContext => ({
     target: { view: revealRef.current ? "detail" : "ring", slot: Math.round(positionRef.current), revision: interactionRevision.current },
@@ -339,13 +377,13 @@ export default function CardGallery() {
         : guide === "ready" ? "左右挥手选牌，拇指与食指轻捏翻开"
           : gestureHints[guide])
   const keyboardHint = `← → 选牌 · Enter ${revealLabel}`
-  const footerHint = gestureStatus === "starting" ? "正在开启摄像头与加载模型…"
-    : gestureStatus === "running" ? gestureHint
-      : narrowGallery && mode === "ring" ? "左右滑动选牌"
-        : keyboardHint
+  const cameraHint = gestureStatus === "starting" ? "正在开启摄像头与加载模型…"
+    : gestureStatus === "running" ? gestureHint : undefined
+  const footerError = gestureSettingsOpen ? null : gestureError
+  const footerHint = cameraHint ?? (narrowGallery && mode === "ring" ? "左右滑动选牌" : keyboardHint)
 
   useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 768px) and (any-pointer: fine)")
+    const desktop = window.matchMedia(DESKTOP_GALLERY_QUERY)
     const stopOnMobile = () => { if (!desktop.matches) stop() }
     desktop.addEventListener("change", stopOnMobile)
     return () => desktop.removeEventListener("change", stopOnMobile)
@@ -406,7 +444,15 @@ export default function CardGallery() {
   }
 
   return (
-    <main className="card-gallery" aria-label="卡片画廊" onKeyDown={handleKeyDown}>
+    <main
+      className="card-gallery"
+      data-paper-footer={desktopGallery || undefined}
+      style={desktopGallery ? { "--season-accent": SEASON_ACCENTS[currentCard.season] } as CSSProperties : undefined}
+      aria-label="卡片画廊"
+      inert={introEntering}
+      aria-hidden={introEntering || undefined}
+      onKeyDown={handleKeyDown}
+    >
       <SeasonBackground
         season={backgroundSeason}
         scene={reveal ? { src: reveal.card.detailBackgroundPath, visible: reveal.phase === "scene", attempt: sceneAttempt } : undefined}
@@ -508,15 +554,32 @@ export default function CardGallery() {
             "--deck-progress": `${currentIndex / (CARDS.length - 1) * 100}%`,
           } as CSSProperties}
         >
+          {desktopGallery && (
+            <div className="gallery-deck-marks" aria-hidden="true">
+              {CARDS.map((card, index) => {
+                const seasonStart = CARDS[index - 1]?.season !== card.season
+                return (
+                  <span
+                    key={card.id}
+                    className="gallery-deck-mark"
+                    data-season-start={seasonStart || undefined}
+                    style={{ left: `${index * 100 / (CARDS.length - 1)}%`, color: SEASON_ACCENTS[card.season] }}
+                  >
+                    {seasonStart && <span className="gallery-deck-season">{card.season[0]}</span>}
+                  </span>
+                )
+              })}
+            </div>
+          )}
           <input
             className="gallery-deck-slider"
             type="range"
             min={1}
             max={CARDS.length}
             step={1}
-            value={currentIndex + 1}
+            value={cardPosition}
             aria-label="跳转到牌组位置"
-            aria-valuetext={`第 ${currentIndex + 1} 张，共 ${CARDS.length} 张`}
+            aria-valuetext={positionDescription}
             aria-controls="gallery-viewport"
             onPointerDown={startScrub}
             onChange={(event) => goToIndex(event.currentTarget.valueAsNumber - 1, true)}
@@ -525,7 +588,7 @@ export default function CardGallery() {
         <div className="gallery-actions">
           <div className="gallery-main-controls">
             <button type="button" className="gallery-arrow" aria-label="上一张" aria-controls="gallery-viewport" onClick={() => step(-1)}>
-              <span aria-hidden="true">←</span>
+              <span aria-hidden="true">{desktopGallery ? "〈" : "←"}</span>
             </button>
             <button
               type="button"
@@ -537,12 +600,23 @@ export default function CardGallery() {
               {revealLabel}
             </button>
             <button type="button" className="gallery-arrow" aria-label="下一张" aria-controls="gallery-viewport" onClick={() => step(1)}>
-              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">{desktopGallery ? "〉" : "→"}</span>
             </button>
           </div>
           <p className="gallery-position" role="status" aria-live="polite" aria-atomic="true">
-            {!showBacks && <span className="sr-only">{currentCardTitle}，</span>}
-            {currentIndex + 1} <span className="gallery-count-total">/ {CARDS.length}</span>
+            {desktopGallery ? (
+              <>
+                <span className="sr-only">{positionDescription}</span>
+                <span className="gallery-position-label" aria-hidden="true">
+                  {currentCard.nameZh} · {formatCardNumber(cardPosition, true)} <span className="gallery-count-total">/ {formatCardNumber(CARDS.length, true)}</span>
+                </span>
+              </>
+            ) : (
+              <>
+                {!showBacks && <span className="sr-only">{currentCardTitle}，</span>}
+                {cardPosition} <span className="gallery-count-total">/ {CARDS.length}</span>
+              </>
+            )}
           </p>
           <div className="gallery-gesture">
             <button
@@ -593,9 +667,15 @@ export default function CardGallery() {
             {palmX != null && <span className="gesture-palm-dot" data-centered={isInCenter(palmX)} style={{ left: `${Math.max(0, Math.min(1, palmX)) * 100}%` }} />}
           </div>
         )}
-        <p id="gallery-hint" className="gallery-hint" aria-live="polite" aria-atomic="true">
-          {gestureError && !gestureSettingsOpen
-            ? <span className="gallery-gesture-error" role="alert">{gestureError}</span>
+        <p
+          id="gallery-hint"
+          className="gallery-hint"
+          data-keyboard-hint={(desktopGallery && !footerError && footerHint === keyboardHint) || undefined}
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {footerError
+            ? <span className="gallery-gesture-error" role="alert">{footerError}</span>
             : footerHint}
         </p>
         <video ref={videoRef} className="gesture-video" muted playsInline aria-hidden="true" />

@@ -45,7 +45,7 @@ test.describe("电脑端摄像头手势", () => {
     await page.getByRole("radio", { name: "单次翻页" }).focus()
     await page.keyboard.press("ArrowRight")
     await expect(page.getByRole("radio", { name: "停留连翻" })).toBeChecked()
-    await expect(page.getByRole("status")).toContainText("1 / 24")
+    await expect(page.locator(".gallery-position-label")).toHaveText("立春 · 一 / 廿四")
     expect(assets.some((url) => url.endsWith("hand_landmarker.task"))).toBe(true)
     expect(assets.some((url) => url.endsWith(".wasm"))).toBe(true)
     expect(assets.every((url) => new URL(url).origin === new URL(page.url()).origin)).toBe(true)
@@ -87,7 +87,7 @@ test.describe("电脑端摄像头手势", () => {
     ).cameraTracks.every((track) => track.readyState === "ended"))).toBe(true)
     await page.getByRole("region", { name: "二十四节气卡片画廊" }).focus()
     await page.keyboard.press("ArrowRight")
-    await expect(page.getByRole("status")).toContainText("2 / 24")
+    await expect(page.locator(".gallery-position-label")).toHaveText("雨水 · 二 / 廿四")
   })
 
   test("拒绝授权后显示原因，按钮仍可正常翻页", async ({ page }) => {
@@ -99,7 +99,7 @@ test.describe("电脑端摄像头手势", () => {
     await page.getByRole("button", { name: "开启摄像头" }).click()
     await expect(page.getByRole("alert").filter({ hasText: "摄像头权限被拒绝" })).toBeVisible()
     await page.getByRole("button", { name: /下一张/ }).click()
-    await expect(page.getByRole("status")).toContainText("2 / 24")
+    await expect(page.locator(".gallery-position-label")).toHaveText("雨水 · 二 / 廿四")
   })
 })
 
