@@ -24,11 +24,12 @@ const backgrounds: Record<Season, StaticImageData> = {
 const FADE_MS = 650
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
-function BackgroundLayers({ targetSrc, kind, visible = true, onError }: {
+function BackgroundLayers({ targetSrc, kind, visible = true, onError, onVisible }: {
   targetSrc: string
   kind: "season" | "scene"
   visible?: boolean
   onError?: () => void
+  onVisible?: () => void
 }) {
   const incomingImage = useRef<HTMLImageElement>(null)
   const [background, setBackground] = useState<BackgroundState>({
@@ -115,6 +116,10 @@ function BackgroundLayers({ targetSrc, kind, visible = true, onError }: {
     }
   }, [finish, incoming])
 
+  useLayoutEffect(() => {
+    if (visible && current === targetSrc) onVisible?.()
+  }, [current, onVisible, targetSrc, visible])
+
   return (
     <div className="season-background" data-background-kind={kind} aria-hidden="true" style={{ "--season-background-fade": `${FADE_MS}ms` } as CSSProperties}>
       {[current, incoming?.src].map((src, index) => {
@@ -143,15 +148,25 @@ function BackgroundLayers({ targetSrc, kind, visible = true, onError }: {
   )
 }
 
-const SeasonBackground = memo(function SeasonBackground({ season, scene, onSceneError }: {
+const SeasonBackground = memo(function SeasonBackground({ season, scene, onSceneError, onSceneVisible }: {
   season: Season
   scene?: Scene
   onSceneError: () => void
+  onSceneVisible?: () => void
 }) {
   return (
     <>
       <BackgroundLayers targetSrc={backgrounds[season].src} kind="season" />
-      {scene && <BackgroundLayers key={scene.attempt} targetSrc={scene.src} kind="scene" visible={scene.visible} onError={onSceneError} />}
+      {scene && (
+        <BackgroundLayers
+          key={scene.attempt}
+          targetSrc={scene.src}
+          kind="scene"
+          visible={scene.visible}
+          onError={onSceneError}
+          onVisible={onSceneVisible}
+        />
+      )}
     </>
   )
 })

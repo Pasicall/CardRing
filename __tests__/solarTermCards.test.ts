@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { CARDS } from "@/data/solarTermCards"
 
@@ -40,4 +40,16 @@ test("每张牌有唯一的详情背景，素材按全年节气顺序编号", ()
   expect(paths[6]).toBe("/assets/24cards_details/02_summer/07_立夏_换帘迎风_16比9_无字.png")
   expect(paths[12]).toBe("/assets/24cards_details/03_autumn/13_立秋_驻足拾叶_16比9_无字.png")
   expect(paths[18]).toBe("/assets/24cards_details/04_winter/19_立冬_补窗留暖_16比9_无字.png")
+})
+
+test("诗文文件沿用全年节气编号，首行与每张卡的节气名一致", () => {
+  for (const [index, card] of CARDS.entries()) {
+    const directory = card.id.slice(0, -3)
+    const number = String(index + 1).padStart(2, "0")
+    expect(card.poemPath).toBe(`/assets/poem/${directory}/${number}_${card.nameZh}.txt`)
+    const lines = readFileSync(join(process.cwd(), "public", card.poemPath), "utf8")
+      .trim().split(/\r\n?|\n/).filter((line) => line.trim())
+    expect(lines[0]).toBe(card.nameZh)
+    expect(lines.length).toBeGreaterThanOrEqual(3)
+  }
 })

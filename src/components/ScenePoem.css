@@ -1,0 +1,112 @@
+.scene-poem {
+  position: absolute;
+  z-index: 3;
+  inset: var(--poem-top, 10%) var(--poem-right, auto)
+    var(--poem-bottom, auto) var(--poem-left, 8%);
+  max-width: var(--poem-width, 84%);
+  font-family: var(--font-noto-serif-sc), "Kaiti SC", KaiTi, SimSun, serif;
+  font-size: var(--poem-size, clamp(20px, 2vw, 36px));
+  color: var(--poem-color, #342e27);
+  line-height: var(--poem-leading, 1.65);
+  letter-spacing: var(--poem-tracking, 0.06em);
+  text-shadow: var(--poem-shadow, 0 0 5px rgb(255 249 234 / 85%));
+  pointer-events: none;
+}
+
+.scene-poem > * {
+  margin: 0;
+  animation: poem-line-in var(--poem-fade, 550ms) ease-out both;
+  animation-delay: calc(var(--poem-start, 250ms) + var(--line-index) * var(--poem-step, 600ms));
+}
+
+.scene-poem-title { font-size: 1.8em; }
+.scene-poem-credit { font-size: 0.8em; }
+
+/* 单张卡可用 .scene-poem[data-card-id="02_summer-01"] 覆盖 --poem-* 变量。 */
+.scene-poem[data-card-id="01_spring-01"] {
+  --poem-top: 10%;
+  --poem-left: auto;
+  --poem-right: 40%;
+}
+.scene-poem[data-card-id="01_spring-02"] {
+  --poem-top: 7%;
+  --poem-left: auto;
+  --poem-right: 16%;
+}
+.scene-poem[data-card-id="01_spring-03"] {
+  --poem-top: 10%;
+  --poem-left: auto;
+  --poem-right: 35%;
+}
+.scene-poem[data-card-id="01_spring-04"] {
+  --poem-top: 5%;
+  --poem-left: auto;
+  --poem-right: 10%;
+}
+.scene-poem[data-card-id="01_spring-05"] {
+  --poem-top: 45%;
+  --poem-left: auto;
+  --poem-right: 20%;
+}
+.scene-poem[data-card-id="01_spring-06"] {
+  --poem-top: 7%;
+  --poem-left: auto;
+  --poem-right: 7%;
+}
+
+.scene-poem[data-card-id="02_summer-01"] {
+  --poem-top: 20%;
+  --poem-left: auto;
+  --poem-right: 35%;
+}
+.scene-poem[data-card-id="02_summer-02"] {
+  --poem-top: 5%;
+  --poem-left: auto;
+  --poem-right: 7%;
+}
+.scene-poem[data-card-id="02_summer-03"] {
+  --poem-top: 5%;
+  --poem-left: 8%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="02_summer-04"] {
+  --poem-top: 48%;
+  --poem-left: auto;
+  --poem-right: 20%;
+}
+.scene-poem[data-card-id="02_summer-05"] {
+  --poem-top: 45%;
+  --poem-left: auto;
+  --poem-right: 1%;
+}
+.scene-poem[data-card-id="02_summer-06"] {
+  --poem-top: 15%;
+  --poem-left: 18%;
+  --poem-right: auto;
+}
+
+
+
+/* 控制字体横竖方向 */
+.scene-poem {
+  writing-mode: var(--poem-writing-mode, horizontal-tb);
+  max-height: var(--poem-height, none);
+}
+.scene-poem[data-card-id="01_spring-04"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+
+.scene-poem[data-card-id="02_summer-06"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+
+@keyframes poem-line-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-poem > * { animation: none; }
+}

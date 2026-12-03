@@ -11,6 +11,8 @@ import CardRing, { PIXELS_PER_CARD, wrapCardIndex } from "./CardRing"
 import CardReveal from "./CardReveal"
 import type { RevealPhase } from "./CardReveal"
 import PinchProgress from "./PinchProgress"
+import ScenePoem from "./ScenePoem"
+import type { Poem } from "./ScenePoem"
 import SeasonBackground from "./SeasonBackground"
 import SeasonEffects from "./SeasonEffects"
 import { samePinchTarget } from "@/lib/pinch"
@@ -96,6 +98,8 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [sceneFailed, setSceneFailed] = useState(false)
   const [sceneAttempt, setSceneAttempt] = useState(0)
+  const [sceneVisible, setSceneVisible] = useState(false)
+  const [poem, setPoem] = useState<Poem | null>(null)
   const [swipeMode, setSwipeMode] = useState<SwipeMode>("single")
   const [gestureSettingsOpen, setGestureSettingsOpen] = useState(false)
   const [position, setPosition] = useState(0)
@@ -134,6 +138,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   }, [cancelSeasonCheck, showSeason])
   const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
   const desktopGallery = useSyncExternalStore(subscribeToDesktopGallery, isDesktopGallery, () => false)
+  const poemPath = desktopGallery ? reveal?.card.poemPath : undefined
   const mode = reveal ? "detail" : "ring"
   const showBacks = mode === "ring" && !narrowGallery
   const backgroundSeason = reveal?.season ?? (showBacks ? displaySeason : currentCard.season)
@@ -143,6 +148,30 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const positionDescription = desktopGallery
     ? `${currentCard.nameZh}，第${formatCardNumber(cardPosition)}张，共${formatCardNumber(CARDS.length)}张`
     : `第 ${cardPosition} 张，共 ${CARDS.length} 张`
+
+  useEffect(() => {
+    if (!poemPath) return
+    const controller = new AbortController()
+
+    async function loadPoem(path: string) {
+      try {
+        const response = await fetch(path, { signal: controller.signal })
+        if (!response.ok) return
+        const text = await response.text()
+        if (controller.signal.aborted || revealRef.current?.card.poemPath !== path) return
+
+        const [title, ...body] = text.replace(/^\uFEFF/, "").split(/\r\n?|\n/)
+          .map((line) => line.trim()).filter(Boolean)
+        const credit = body.pop()
+        if (title && body.length && credit) setPoem({ title, body, credit })
+      } catch {
+        // Poem text is optional. The scene stays available if it cannot be read.
+      }
+    }
+
+    void loadPoem(poemPath)
+    return () => controller.abort()
+  }, [poemPath])
 
   const getPinchContext = useCallback((): PinchContext => ({
     target: { view: revealRef.current ? "detail" : "ring", slot: Math.round(positionRef.current), revision: interactionRevision.current },
@@ -294,6 +323,8 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
     setGestureSettingsOpen(false)
     setSceneFailed(false)
     setSceneAttempt(0)
+    setSceneVisible(false)
+    setPoem(null)
     viewportRef.current?.focus({ preventScroll: true })
     updateReveal({ slot, card, season: flip ? displaySeasonRef.current : card.season, start, flip, faceReady: false, phase: "expanding" })
   }, [cancelMotion, updateReveal])
@@ -340,6 +371,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   }, [advanceReveal, reveal])
 
   const handleSceneError = useCallback(() => setSceneFailed(true), [])
+  const handleSceneVisible = useCallback(() => setSceneVisible(true), [])
 
   const confirmPinch = useCallback((target: PinchTarget) => {
     const current = getPinchContext()
@@ -457,6 +489,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
         season={backgroundSeason}
         scene={reveal ? { src: reveal.card.detailBackgroundPath, visible: reveal.phase === "scene", attempt: sceneAttempt } : undefined}
         onSceneError={handleSceneError}
+        onSceneVisible={desktopGallery ? handleSceneVisible : undefined}
       />
       <header className="gallery-header">
         {/* <div className="gallery-heading">
@@ -524,6 +557,10 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
         />
       )}
 
+      {desktopGallery && reveal?.phase === "scene" && sceneVisible && poem && (
+        <ScenePoem cardId={reveal.card.id} poem={poem} />
+      )}
+
       {reveal?.phase === "scene" && (
         <div className="gallery-scene-controls">
           {sceneFailed && <p role="alert">场景加载失败</p>}
@@ -531,6 +568,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
             <button type="button" onClick={() => {
               sceneReturnRef.current?.focus()
               setSceneFailed(false)
+              setSceneVisible(false)
               setSceneAttempt((attempt) => attempt + 1)
             }}>重试</button>
           )}

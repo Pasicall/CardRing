@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import HomePage from "@/app/page"
 import CardsPage from "@/app/cards/page"
 import AboutPage from "@/app/about/page"
+import CardGallery from "@/components/CardGallery"
 import { CARDS } from "@/data/solarTermCards"
 import * as handSwipe from "@/hooks/useHandSwipe"
 import type { SwipeDirection, SwipeGuide } from "@/lib/handSwipe"
@@ -583,6 +584,7 @@ describe("桌面牌环的四季动效", () => {
 
 describe("揭牌动效与节气场景", () => {
   const originalDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "decode")
+  const originalFetch = Object.getOwnPropertyDescriptor(window, "fetch")
   let decodes: { resolve: () => void; reject: () => void }[]
   const season = () => document.querySelector('[data-background-kind="season"] [data-layer="current"]')
   const scene = () => document.querySelector('[data-background-kind="scene"] img')
@@ -591,6 +593,13 @@ describe("揭牌动效与节气场景", () => {
   const advance = (ms: number) => act(() => jest.advanceTimersByTime(ms))
   const resolve = (index: number) => act(async () => decodes[index].resolve())
   const finishFade = () => { advance(40); advance(700) }
+  const poem = () => document.querySelector(".scene-poem")
+  const poemResponse = (text: string) => ({ ok: true, text: async () => text })
+  const mockFetch = () => {
+    const fetch = jest.fn<Promise<Pick<Response, "ok" | "text">>, [string, RequestInit]>()
+    Object.defineProperty(window, "fetch", { configurable: true, value: fetch })
+    return fetch
+  }
 
   beforeEach(() => {
     jest.useFakeTimers()
@@ -607,6 +616,8 @@ describe("揭牌动效与节气场景", () => {
   afterEach(() => {
     if (originalDecode) Object.defineProperty(HTMLImageElement.prototype, "decode", originalDecode)
     else Reflect.deleteProperty(HTMLImageElement.prototype, "decode")
+    if (originalFetch) Object.defineProperty(window, "fetch", originalFetch)
+    else Reflect.deleteProperty(window, "fetch")
     jest.useRealTimers()
   })
 
@@ -725,6 +736,87 @@ describe("揭牌动效与节气场景", () => {
     await act(async () => { jest.advanceTimersByTime(1) })
     expect(revealFace()).not.toBeInTheDocument()
     expect(scene()).toHaveAttribute("data-layer", "current")
+  })
+
+  test("桌面在揭牌时读取诗文，横图完全淡入后按源文件行序显示", async () => {
+    desktopIntro = true
+    reducedMotion = false
+    const fetch = mockFetch().mockResolvedValue(poemResponse("\uFEFF立春\r\n\r\n律回岁晚冰霜少，\r春到人间草木知。\n宋·张栻《立春偶成》"))
+    render(<CardGallery />)
+    await resolve(0)
+    fireEvent.click(screen.getByRole("button", { name: "翻开这张牌" }))
+    expect(fetch).toHaveBeenCalledWith(CARDS[0].poemPath, { signal: expect.any(AbortSignal) })
+    await resolve(1)
+    expect(poem()).not.toBeInTheDocument()
+
+    await loadFace()
+    motionEnd()
+    advance(readingMs)
+    motionEnd()
+    advance(40)
+    expect(scene()).toHaveAttribute("data-layer", "fading")
+    expect(poem()).not.toBeInTheDocument()
+    advance(700)
+
+    expect(poem()).toHaveAttribute("data-card-id", CARDS[0].id)
+    const lines = Array.from(poem()!.children)
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "立春", "律回岁晚冰霜少，", "春到人间草木知。", "宋·张栻《立春偶成》",
+    ])
+    expect(lines.map((line) => (line as HTMLElement).style.getPropertyValue("--line-index")))
+      .toEqual(["0", "1", "2", "3"])
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    expect(poem()).not.toBeInTheDocument()
+  })
+
+  test("返回时中止慢请求，重试横图成功后才显示新卡的诗文", async () => {
+    desktopIntro = true
+    let completeOldPoem!: (response: ReturnType<typeof poemResponse>) => void
+    const oldPoem = new Promise<ReturnType<typeof poemResponse>>((resolve) => { completeOldPoem = resolve })
+    const fetch = mockFetch().mockReturnValueOnce(oldPoem)
+      .mockResolvedValueOnce(poemResponse("雨水\n好雨知时节。\n唐·杜甫《春夜喜雨》"))
+    render(<CardGallery />)
+    await resolve(0)
+    const confirm = screen.getByRole("button", { name: "翻开这张牌" })
+    fireEvent.click(confirm)
+    await resolve(1)
+    await loadFace()
+    await act(async () => { jest.advanceTimersByTime(readingMs) })
+    expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(poem()).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true)
+
+    select(2)
+    fireEvent.click(confirm)
+    await act(async () => {
+      decodes[2].reject()
+      completeOldPoem(poemResponse("立春\n律回岁晚冰霜少。\n宋·张栻《立春偶成》"))
+    })
+    await loadFace()
+    advance(readingMs)
+    expect(poem()).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "重试" }))
+    await resolve(3)
+    expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(poem()).toHaveAttribute("data-card-id", CARDS[1].id)
+    expect(poem()).toHaveTextContent("好雨知时节。")
+    expect(poem()).not.toHaveTextContent("立春")
+  })
+
+  test.each([true, false])("诗文不可用时仍可正常查看横图（桌面 %s）", async (desktop) => {
+    desktopIntro = desktop
+    const fetch = mockFetch().mockResolvedValue({ ok: false, text: jest.fn() })
+    render(<CardGallery />)
+    await resolve(0)
+    fireEvent.click(screen.getByRole("button", { name: "翻开这张牌" }))
+    await resolve(1)
+    await loadFace()
+    await act(async () => { jest.advanceTimersByTime(readingMs) })
+    expect(fetch).toHaveBeenCalledTimes(desktop ? 1 : 0)
+    expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(poem()).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "返回牌环" })).toBeEnabled()
   })
 
   test.each(["expanding", "holding", "dissolving"])("在 %s 阶段按 Escape 会取消旧卡，过期解码不会在新揭牌时显景", async (phase) => {
