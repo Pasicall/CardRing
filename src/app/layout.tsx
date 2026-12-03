@@ -5,6 +5,7 @@ import {
   Noto_Serif_SC,
   Cinzel,
 } from "next/font/google"
+import localFont from "next/font/local"
 import { CARDS } from "@/data/solarTermCards"
 import "./globals.css"
 
@@ -27,6 +28,16 @@ const notoSerifSC = Noto_Serif_SC({
   subsets: ["latin"],
   weight: ["600", "700"],
   display: "swap",
+})
+
+// 毛笔字体子集包含当前二十四节气标题用字。
+const maShanZheng = localFont({
+  src: "./fonts/ma-shan-zheng-solar-terms.ttf",
+  variable: "--font-ma-shan-zheng",
+  weight: "400",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
 })
 
 /* 正文中文按 §7 保底方案退回系统栈: CSS font-stack 仍声明 "Noto Sans SC",
@@ -106,7 +117,7 @@ export default function RootLayout({
   return (
     <html
       lang="zh-CN"
-      className={`${orbitron.variable} ${inter.variable} ${notoSerifSC.variable} ${cinzel.variable} scroll-smooth`}
+      className={`${orbitron.variable} ${inter.variable} ${notoSerifSC.variable} ${maShanZheng.variable} ${cinzel.variable} scroll-smooth`}
       data-scroll-behavior="smooth"
     >
       <body className="min-h-dvh flex flex-col bg-deep-space text-text-primary font-body antialiased selection:bg-neon-cyan/20 selection:text-neon-cyan">

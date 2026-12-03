@@ -6,6 +6,7 @@ import { CARDS } from "@/data/solarTermCards"
 import type { SolarTermCard } from "@/data/solarTermCards"
 import { useHandSwipe } from "@/hooks/useHandSwipe"
 import { useSceneAudio } from "@/hooks/useSceneAudio"
+import { useSwipeTone } from "@/hooks/useSwipeTone"
 import type { SwipeDirection, SwipeGuide, SwipeMode } from "@/lib/handSwipe"
 import { CENTER_MIN_X, CENTER_MAX_X, isInCenter } from "@/lib/handSwipe"
 import CardRing, { PIXELS_PER_CARD, wrapCardIndex } from "./CardRing"
@@ -143,6 +144,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   }, [cancelSeasonCheck, showSeason])
   const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
   const desktopGallery = useSyncExternalStore(subscribeToDesktopGallery, isDesktopGallery, () => false)
+  const { unlock: unlockSwipeTone, playTone, stop: stopSwipeTone } = useSwipeTone(desktopGallery)
   const poemPath = desktopGallery ? reveal?.card.poemPath : undefined
   const sceneReady = reveal?.phase === "scene" && sceneVisible && !sceneFailed
   const mode = reveal ? "detail" : "ring"
@@ -264,9 +266,12 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const rotateTo = useCallback((next: number) => {
     interactionRevision.current += 1
     cancelMotion()
+    const previous = wrapCardIndex(Math.round(positionRef.current))
     targetRef.current = Math.round(next)
+    const selected = wrapCardIndex(targetRef.current)
     updatePosition(next)
-  }, [cancelMotion, updatePosition])
+    if (previous !== selected) playTone(selected)
+  }, [cancelMotion, playTone, updatePosition])
 
   const snap = useCallback(() => {
     if (!revealRef.current) goTo(Math.round(positionRef.current))
@@ -321,6 +326,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
 
   const beginReveal = useCallback(() => {
     if (revealRef.current) return
+    stopSwipeTone()
     const slot = Math.round(positionRef.current)
     const card = CARDS[wrapCardIndex(slot)]
     const flip = !isNarrowGallery()
@@ -338,7 +344,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
     prepareAudio(card.musicPath)
     viewportRef.current?.focus({ preventScroll: true })
     updateReveal({ slot, card, season: flip ? displaySeasonRef.current : card.season, start, flip, faceReady: false, phase: "expanding" })
-  }, [cancelMotion, prepareAudio, updateReveal])
+  }, [cancelMotion, prepareAudio, stopSwipeTone, updateReveal])
 
   const returnToRing = useCallback(() => {
     const current = revealRef.current
@@ -409,8 +415,12 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   }, [cancelSeasonCheck, checkSeason])
 
   const onSwipe = useCallback((direction: SwipeDirection) => {
-    if (scrubPointerRef.current === null) step(direction === "left" ? 1 : -1)
-  }, [step])
+    if (scrubPointerRef.current !== null || revealRef.current) return
+    const delta = direction === "left" ? 1 : -1
+    const selected = wrapCardIndex(targetRef.current + delta)
+    step(delta)
+    playTone(selected)
+  }, [playTone, step])
   const { videoRef, status: gestureStatus, guide, palmX, error: gestureError, pinch, start, stop } = useHandSwipe(onSwipe, swipeMode, pinchControls)
   const gestureEnabled = gestureStatus === "starting" || gestureStatus === "running"
   const pinchProgress = gestureStatus === "running" && pinch.phase === "holding"
@@ -499,6 +509,9 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
       aria-label="卡片画廊"
       inert={introEntering}
       aria-hidden={introEntering || undefined}
+      onPointerDownCapture={desktopGallery ? unlockSwipeTone : undefined}
+      onPointerUpCapture={desktopGallery ? unlockSwipeTone : undefined}
+      onKeyDownCapture={desktopGallery ? unlockSwipeTone : undefined}
       onKeyDown={handleKeyDown}
     >
       <SeasonBackground
@@ -703,7 +716,14 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
                 className="gallery-camera-button"
                 aria-pressed={gestureEnabled}
                 aria-describedby={!gestureEnabled ? "gallery-camera-privacy" : undefined}
-                onClick={() => { if (gestureEnabled) stop(); else void start() }}
+                onClick={() => {
+                  if (gestureEnabled) {
+                    stop()
+                  } else {
+                    unlockSwipeTone()
+                    void start()
+                  }
+                }}
               >
                 {gestureStatus === "starting" ? "取消开启" : gestureEnabled ? "关闭摄像头" : "开启摄像头"}
               </button>

@@ -18,15 +18,26 @@
   animation: poem-line-in var(--poem-fade, 550ms) ease-out both;
   animation-delay: calc(var(--poem-start, 250ms) + var(--line-index) * var(--poem-step, 600ms));
 }
+.scene-poem {
+  --poem-indent-step: 0.8em;
+}
 
-.scene-poem-title { font-size: 1.8em; }
+.scene-poem > p:not(.scene-poem-credit) {
+  margin-inline-start: calc((var(--line-index) - 1) * var(--poem-indent-step));
+}
+
+.scene-poem-title {
+  font-family: var(--font-ma-shan-zheng, "Ma Shan Zheng"), "Kaiti SC", KaiTi, var(--font-noto-serif-sc, SimSun), serif;
+  font-size: 1.8em;
+  font-weight: 400;
+}
 .scene-poem-credit { font-size: 0.8em; }
 
 /* 单张卡可用 .scene-poem[data-card-id="02_summer-01"] 覆盖 --poem-* 变量。 */
 .scene-poem[data-card-id="01_spring-01"] {
-  --poem-top: 10%;
+  --poem-top: 7%;
   --poem-left: auto;
-  --poem-right: 40%;
+  --poem-right: 35%;
 }
 .scene-poem[data-card-id="01_spring-02"] {
   --poem-top: 7%;
@@ -36,17 +47,17 @@
 .scene-poem[data-card-id="01_spring-03"] {
   --poem-top: 10%;
   --poem-left: auto;
-  --poem-right: 35%;
+  --poem-right: 30%;
 }
 .scene-poem[data-card-id="01_spring-04"] {
-  --poem-top: 5%;
+  --poem-top: 8%;
   --poem-left: auto;
   --poem-right: 10%;
 }
 .scene-poem[data-card-id="01_spring-05"] {
   --poem-top: 45%;
   --poem-left: auto;
-  --poem-right: 20%;
+  --poem-right: 30%;
 }
 .scene-poem[data-card-id="01_spring-06"] {
   --poem-top: 7%;
@@ -55,18 +66,18 @@
 }
 
 .scene-poem[data-card-id="02_summer-01"] {
-  --poem-top: 20%;
+  --poem-top: 30%;
   --poem-left: auto;
-  --poem-right: 35%;
+  --poem-right: 40%;
 }
 .scene-poem[data-card-id="02_summer-02"] {
-  --poem-top: 5%;
+  --poem-top: 3%;
   --poem-left: auto;
-  --poem-right: 7%;
+  --poem-right: 10%;
 }
 .scene-poem[data-card-id="02_summer-03"] {
   --poem-top: 5%;
-  --poem-left: 8%;
+  --poem-left: 30%;
   --poem-right: auto;
 }
 .scene-poem[data-card-id="02_summer-04"] {
@@ -80,10 +91,72 @@
   --poem-right: 1%;
 }
 .scene-poem[data-card-id="02_summer-06"] {
-  --poem-top: 15%;
-  --poem-left: 18%;
+  --poem-top: 13%;
+  --poem-left: 12%;
   --poem-right: auto;
 }
+
+.scene-poem[data-card-id="03_autumn-01"] {
+  --poem-top: 30%;
+  --poem-left: auto;
+  --poem-right: 10%;
+}
+.scene-poem[data-card-id="03_autumn-02"] {
+  --poem-top: 20%;
+  --poem-left: 15%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="03_autumn-03"] {
+  --poem-top: 3%;
+  --poem-left: auto;
+  --poem-right: 10%;
+}
+.scene-poem[data-card-id="03_autumn-04"] {
+  --poem-top: 30%;
+  --poem-left: auto;
+  --poem-right: 30%;
+}
+.scene-poem[data-card-id="03_autumn-05"] {
+  --poem-top: 30%;
+  --poem-left: auto;
+  --poem-right: 40%;
+}
+.scene-poem[data-card-id="03_autumn-06"] {
+  --poem-top:36%;
+  --poem-left: 1%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-01"] {
+  --poem-top:27%;
+  --poem-left: 25%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-02"] {
+  --poem-top:35%;
+  --poem-left: 45%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-03"] {
+  --poem-top:55%;
+  --poem-left: 5%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-04"] {
+  --poem-top:5%;
+  --poem-left: 42%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-05"] {
+  --poem-top:52%;
+  --poem-left: 42%;
+  --poem-right: auto;
+}
+.scene-poem[data-card-id="04_winter-06"] {
+  --poem-top:62%;
+  --poem-left: 12%;
+  --poem-right: auto;
+}
+
 
 
 
@@ -92,12 +165,70 @@
   writing-mode: var(--poem-writing-mode, horizontal-tb);
   max-height: var(--poem-height, none);
 }
+.scene-poem[data-card-id="01_spring-01"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="01_spring-02"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
 .scene-poem[data-card-id="01_spring-04"] {
   --poem-writing-mode: vertical-lr;
   --poem-height: 80%;
 }
+.scene-poem[data-card-id="01_spring-05"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
 
+.scene-poem[data-card-id="02_summer-01"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="02_summer-03"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
 .scene-poem[data-card-id="02_summer-06"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+
+.scene-poem[data-card-id="03_autumn-01"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="03_autumn-02"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="03_autumn-04"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="03_autumn-05"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+/* .scene-poem[data-card-id="03_autumn-06"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+} */
+
+.scene-poem[data-card-id="04_winter-01"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="04_winter-04"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="04_winter-05"] {
+  --poem-writing-mode: vertical-lr;
+  --poem-height: 80%;
+}
+.scene-poem[data-card-id="04_winter-06"] {
   --poem-writing-mode: vertical-lr;
   --poem-height: 80%;
 }
