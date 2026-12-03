@@ -70,6 +70,8 @@ body {
   object-fit: cover;
   object-position: center;
   opacity: 0;
+  /* The global reduced-motion duration would otherwise create a short transition. */
+  transition-property: none;
 }
 
 .season-background-image[data-layer="current"],
@@ -77,8 +79,10 @@ body {
   opacity: 1;
 }
 
-.season-background-image[data-layer="fading"] {
-  transition: opacity var(--season-background-fade) ease-in-out;
+@media (prefers-reduced-motion: no-preference) {
+  .season-background-image[data-layer="fading"] {
+    transition: opacity var(--season-background-fade) ease-in-out;
+  }
 }
 
 .gallery-header {
@@ -512,6 +516,14 @@ body {
   position: relative;
   min-height: 44px;
   cursor: pointer;
+}
+
+.gallery-scene-controls .gallery-scene-audio {
+  border-color: rgb(68 62 49 / 30%);
+  background: rgb(248 242 226 / 92%);
+  color: #443e31;
+  font-family: var(--font-serif-cn);
+  letter-spacing: 0.06em;
 }
 
 .gallery-caption {

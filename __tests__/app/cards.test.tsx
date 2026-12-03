@@ -25,9 +25,15 @@ const desktopIntroQuery = "(min-width: 768px) and (any-pointer: fine)"
 const readingMs = 900
 let reducedMotion: boolean
 let desktopIntro: boolean
+let playAudio: jest.SpyInstance<Promise<void>, []>
+let pauseAudio: jest.SpyInstance<void, []>
+let loadAudio: jest.SpyInstance<void, []>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  playAudio = jest.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => new Promise(() => {}))
+  pauseAudio = jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {})
+  loadAudio = jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {})
   reducedMotion = true
   desktopIntro = false
   Object.defineProperty(window, "matchMedia", {
@@ -39,6 +45,8 @@ beforeEach(() => {
     })),
   })
 })
+
+afterEach(() => jest.restoreAllMocks())
 
 function setupGallery() {
   render(<HomePage />)
@@ -412,6 +420,7 @@ describe("首页卡片画廊", () => {
       expect(revealFace()).not.toBeInTheDocument()
       act(() => controls.onConfirm(controls.getContext().target))
       expectCardAsset(revealFace(), CARDS[1].imagePath)
+      expect(document.querySelector("audio")).toHaveAttribute("src", CARDS[1].musicPath)
       expect(document.querySelector('[data-background-kind="scene"] img'))
         .toHaveAttribute("data-background-src", CARDS[1].detailBackgroundPath)
       expect(controls.getContext().settled).toBe(false)
@@ -421,6 +430,7 @@ describe("首页卡片画廊", () => {
       rendered.rerender(<HomePage />)
       expect(screen.getByRole("button", { name: "返回牌环" })).toHaveAttribute("data-pinch-active", "true")
       act(() => controls.onConfirm(controls.getContext().target))
+      expect(document.querySelector("audio")).not.toHaveAttribute("src")
       expect(screen.getByRole("button", { name: "翻开第 2 张" })).toHaveAttribute("aria-current", "true")
     } finally {
       mock.mockImplementation(jest.requireActual("@/hooks/useHandSwipe").useHandSwipe)
@@ -588,6 +598,7 @@ describe("揭牌动效与节气场景", () => {
   let decodes: { resolve: () => void; reject: () => void }[]
   const season = () => document.querySelector('[data-background-kind="season"] [data-layer="current"]')
   const scene = () => document.querySelector('[data-background-kind="scene"] img')
+  const audio = () => document.querySelector("audio")!
   const motionEnd = () => fireEvent.animationEnd(document.querySelector(".gallery-reveal-card")!)
   const select = (position: number) => fireEvent.change(screen.getByRole("slider"), { target: { value: String(position) } })
   const advance = (ms: number) => act(() => jest.advanceTimersByTime(ms))
@@ -627,6 +638,7 @@ describe("揭牌动效与节气场景", () => {
     await resolve(0)
     expect(season()).toHaveAttribute("data-background-src", "/assets/background/1_spring_background.png")
     select(7)
+    expect(audio()).not.toHaveAttribute("src")
     advance(200)
     await resolve(1)
     finishFade()
@@ -634,6 +646,7 @@ describe("揭牌动效与节气场景", () => {
     expect(summer).toHaveAttribute("data-background-src", "/assets/background/2_summer_background.png")
 
     fireEvent.click(confirm)
+    expect(audio()).toHaveAttribute("src", CARDS[6].musicPath)
     const summerScene = scene()
     const face = revealFace()
     expect(summerScene).toHaveAttribute("data-background-src", CARDS[6].detailBackgroundPath)
@@ -647,6 +660,7 @@ describe("揭牌动效与节气场景", () => {
 
     motionEnd()
     expect(revealLayer()).toHaveAttribute("data-phase", "holding")
+    expect(playAudio).not.toHaveBeenCalled()
     advance(readingMs - 1)
     expect(revealLayer()).toHaveAttribute("data-phase", "holding")
     expect(revealFace()).toBe(face)
@@ -656,21 +670,28 @@ describe("揭牌动效与节气场景", () => {
     advance(1000)
     expect(summerScene).toHaveAttribute("data-layer", "ready")
     expect(season()).toBe(summer)
+    expect(playAudio).not.toHaveBeenCalled()
 
     motionEnd()
     expect(revealLayer()).not.toBeInTheDocument()
     advance(40)
     expect(scene()).toBe(summerScene)
     expect(scene()).toHaveAttribute("data-layer", "fading")
+    expect(playAudio).not.toHaveBeenCalled()
     advance(700)
     expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(playAudio).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    expect(pauseAudio).toHaveBeenCalledTimes(1)
+    expect(loadAudio).toHaveBeenCalledTimes(1)
+    expect(audio()).not.toHaveAttribute("src")
     expect(scene()).not.toBeInTheDocument()
     expect(season()).toBe(summer)
     expect(confirm).toHaveFocus()
     select(8)
     fireEvent.click(confirm)
+    expect(audio()).toHaveAttribute("src", CARDS[7].musicPath)
     expectCardAsset(revealFace(), CARDS[7].imagePath)
     expect(scene()).toHaveAttribute("data-background-src", CARDS[7].detailBackgroundPath)
     await loadFace()
@@ -680,6 +701,7 @@ describe("揭牌动效与节气场景", () => {
     motionEnd()
     finishFade()
     expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(playAudio).toHaveBeenCalledTimes(2)
   })
 
   test("慢网下竖卡按时退出，季节背景保留到横图解码后", async () => {
@@ -708,6 +730,8 @@ describe("揭牌动效与节气场景", () => {
     const spring = season()
     fireEvent.click(confirm)
     await act(async () => decodes[1].reject())
+    expect(audio()).not.toHaveAttribute("src")
+    expect(playAudio).not.toHaveBeenCalled()
     expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument()
     await loadFace()
     advance(readingMs)
@@ -717,8 +741,11 @@ describe("揭牌动效与节气场景", () => {
     fireEvent.click(screen.getByRole("button", { name: "重试" }))
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(scene()).toHaveAttribute("data-layer", "loading")
+    expect(audio()).toHaveAttribute("src", CARDS[0].musicPath)
+    expect(playAudio).not.toHaveBeenCalled()
     await resolve(2)
     expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(playAudio).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
     expect(season()).toBe(spring)
   })
@@ -817,6 +844,78 @@ describe("揭牌动效与节气场景", () => {
     expect(scene()).toHaveAttribute("data-layer", "current")
     expect(poem()).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "返回牌环" })).toBeEnabled()
+    expect(playAudio).toHaveBeenCalledTimes(1)
+  })
+
+  test("自动播放被拒后可手动播放，暂停保留进度和跨卡偏好，重播从头开始", async () => {
+    playAudio.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError")).mockResolvedValue(undefined)
+    const { confirm, next } = setupGallery()
+    await resolve(0)
+
+    async function showScene(decodeIndex: number) {
+      fireEvent.click(confirm)
+      await resolve(decodeIndex)
+      await loadFace()
+      await act(async () => { jest.advanceTimersByTime(readingMs) })
+    }
+
+    await showScene(1)
+    expect(playAudio).toHaveBeenCalledTimes(1)
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "播放配乐" })))
+    expect(audio().volume).toBe(0.45)
+    expect(audio().loop).toBe(false)
+    audio().currentTime = 12
+    fireEvent.click(screen.getByRole("button", { name: "暂停配乐" }))
+    expect(audio().currentTime).toBe(12)
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "继续播放" })))
+    expect(audio().currentTime).toBe(12)
+    jest.spyOn(audio(), "ended", "get").mockReturnValue(true)
+    fireEvent.ended(audio())
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "重播" })))
+    expect(audio().currentTime).toBe(0)
+    fireEvent.click(screen.getByRole("button", { name: "暂停配乐" }))
+
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    fireEvent.click(next)
+    await showScene(2)
+    expect(playAudio).toHaveBeenCalledTimes(4)
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "播放配乐" })))
+    expect(playAudio).toHaveBeenCalledTimes(5)
+
+    fireEvent.click(screen.getByRole("button", { name: "返回牌环" }))
+    await showScene(3)
+    expect(playAudio).toHaveBeenCalledTimes(6)
+    expect(screen.getByRole("button", { name: "暂停配乐" })).toBeVisible()
+  })
+
+  test("过期的播放结果不影响同一张牌重新进入，资源失败后可单独重试配乐", async () => {
+    let rejectOldPlayback!: (error: DOMException) => void
+    playAudio.mockReturnValueOnce(new Promise((_, reject) => { rejectOldPlayback = reject }))
+      .mockRejectedValueOnce(new DOMException("unavailable", "NotSupportedError"))
+      .mockResolvedValue(undefined)
+    const { unmount } = render(<CardGallery />)
+    await resolve(0)
+    const confirm = screen.getByRole("button", { name: "翻开这张牌" })
+    for (const decodeIndex of [1, 2]) {
+      fireEvent.click(confirm)
+      await resolve(decodeIndex)
+      await loadFace()
+      await act(async () => { jest.advanceTimersByTime(readingMs) })
+      if (decodeIndex === 1) fireEvent.keyDown(window, { key: "Escape" })
+    }
+    expect(screen.getByRole("button", { name: "重试配乐" })).toBeVisible()
+    await act(async () => rejectOldPlayback(new DOMException("interrupted", "AbortError")))
+    expect(scene()).toHaveAttribute("data-layer", "current")
+    expect(screen.getByRole("button", { name: "返回牌环" })).toBeEnabled()
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "重试配乐" })))
+    expect(screen.getByRole("button", { name: "暂停配乐" })).toBeVisible()
+    expect(playAudio).toHaveBeenCalledTimes(3)
+    const player = audio()
+    unmount()
+    expect(player).not.toHaveAttribute("src")
+    expect(pauseAudio).toHaveBeenCalledTimes(3)
+    expect(loadAudio).toHaveBeenCalledTimes(3)
   })
 
   test.each(["expanding", "holding", "dissolving"])("在 %s 阶段按 Escape 会取消旧卡，过期解码不会在新揭牌时显景", async (phase) => {

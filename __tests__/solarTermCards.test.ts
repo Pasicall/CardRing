@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { CARDS } from "@/data/solarTermCards"
 
@@ -51,5 +51,17 @@ test("诗文文件沿用全年节气编号，首行与每张卡的节气名一�
       .trim().split(/\r\n?|\n/).filter((line) => line.trim())
     expect(lines[0]).toBe(card.nameZh)
     expect(lines.length).toBeGreaterThanOrEqual(3)
+  }
+})
+
+test("每张牌有唯一且非空的 MP3，配乐在每季从 01 开始编号", () => {
+  expect(new Set(CARDS.map((card) => card.musicPath)).size).toBe(24)
+  for (const [index, card] of CARDS.entries()) {
+    const directory = card.id.slice(0, -3)
+    const number = String(index % 6 + 1).padStart(2, "0")
+    expect(card.musicPath).toBe(`/assets/music/${directory}/${number}_${card.nameZh}.mp3`)
+    const file = statSync(join(process.cwd(), "public", card.musicPath))
+    expect(file.isFile()).toBe(true)
+    expect(file.size).toBeGreaterThan(0)
   }
 })

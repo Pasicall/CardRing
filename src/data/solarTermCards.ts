@@ -7,6 +7,7 @@ export type SolarTermCard = {
   backImagePath: string
   detailBackgroundPath: string
   poemPath: string
+  musicPath: string
 }
 
 const seasons = [
@@ -73,6 +74,7 @@ export const CARDS: SolarTermCard[] = seasons.flatMap(({ season, directory, back
     const detailNumber = String(seasonIndex * 6 + Number(number)).padStart(2, "0")
     const detailBackgroundPath = `/assets/24cards_details/${directory}/${detailNumber}_${nameZh}_${sceneTitle}_16比9_无字.png`
     const poemPath = `/assets/poem/${directory}/${detailNumber}_${nameZh}.txt`
+    const musicPath = `/assets/music/${directory}/${number}_${nameZh}.mp3`
     return {
       id: `${directory}-${number}`,
       season,
@@ -82,6 +84,7 @@ export const CARDS: SolarTermCard[] = seasons.flatMap(({ season, directory, back
       backImagePath,
       detailBackgroundPath,
       poemPath,
+      musicPath,
     }
   })
 })

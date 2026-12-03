@@ -5,6 +5,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from "react"
 import { CARDS } from "@/data/solarTermCards"
 import type { SolarTermCard } from "@/data/solarTermCards"
 import { useHandSwipe } from "@/hooks/useHandSwipe"
+import { useSceneAudio } from "@/hooks/useSceneAudio"
 import type { SwipeDirection, SwipeGuide, SwipeMode } from "@/lib/handSwipe"
 import { CENTER_MIN_X, CENTER_MAX_X, isInCenter } from "@/lib/handSwipe"
 import CardRing, { PIXELS_PER_CARD, wrapCardIndex } from "./CardRing"
@@ -99,6 +100,10 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const [sceneFailed, setSceneFailed] = useState(false)
   const [sceneAttempt, setSceneAttempt] = useState(0)
   const [sceneVisible, setSceneVisible] = useState(false)
+  const {
+    audioRef, label: audioLabel, prepare: prepareAudio, startAutomatically, stop: stopAudio,
+    onControl: onAudioControl, onEnded: onAudioEnded, onPause: onAudioPause, onError: onAudioError,
+  } = useSceneAudio()
   const [poem, setPoem] = useState<Poem | null>(null)
   const [swipeMode, setSwipeMode] = useState<SwipeMode>("single")
   const [gestureSettingsOpen, setGestureSettingsOpen] = useState(false)
@@ -139,6 +144,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const narrowGallery = useSyncExternalStore(subscribeToGalleryWidth, isNarrowGallery, () => false)
   const desktopGallery = useSyncExternalStore(subscribeToDesktopGallery, isDesktopGallery, () => false)
   const poemPath = desktopGallery ? reveal?.card.poemPath : undefined
+  const sceneReady = reveal?.phase === "scene" && sceneVisible && !sceneFailed
   const mode = reveal ? "detail" : "ring"
   const showBacks = mode === "ring" && !narrowGallery
   const backgroundSeason = reveal?.season ?? (showBacks ? displaySeason : currentCard.season)
@@ -148,6 +154,10 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
   const positionDescription = desktopGallery
     ? `${currentCard.nameZh}，第${formatCardNumber(cardPosition)}张，共${formatCardNumber(CARDS.length)}张`
     : `第 ${cardPosition} 张，共 ${CARDS.length} 张`
+
+  useEffect(() => {
+    if (sceneReady) startAutomatically()
+  }, [sceneReady, startAutomatically])
 
   useEffect(() => {
     if (!poemPath) return
@@ -325,18 +335,20 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
     setSceneAttempt(0)
     setSceneVisible(false)
     setPoem(null)
+    prepareAudio(card.musicPath)
     viewportRef.current?.focus({ preventScroll: true })
     updateReveal({ slot, card, season: flip ? displaySeasonRef.current : card.season, start, flip, faceReady: false, phase: "expanding" })
-  }, [cancelMotion, updateReveal])
+  }, [cancelMotion, prepareAudio, updateReveal])
 
   const returnToRing = useCallback(() => {
     const current = revealRef.current
     if (!current) return
+    stopAudio()
     focusModeButton.current = true
     updateReveal(null)
     if (!isNarrowGallery()) showSeason(current.card.season)
     goTo(current.slot, true)
-  }, [goTo, showSeason, updateReveal])
+  }, [goTo, showSeason, stopAudio, updateReveal])
 
   useEffect(() => {
     if (mode !== "detail") return
@@ -370,7 +382,11 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
     return () => motion.removeEventListener("change", finishIfReduced)
   }, [advanceReveal, reveal])
 
-  const handleSceneError = useCallback(() => setSceneFailed(true), [])
+  const handleSceneError = useCallback(() => {
+    setSceneVisible(false)
+    setSceneFailed(true)
+    stopAudio()
+  }, [stopAudio])
   const handleSceneVisible = useCallback(() => setSceneVisible(true), [])
 
   const confirmPinch = useCallback((target: PinchTarget) => {
@@ -489,7 +505,15 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
         season={backgroundSeason}
         scene={reveal ? { src: reveal.card.detailBackgroundPath, visible: reveal.phase === "scene", attempt: sceneAttempt } : undefined}
         onSceneError={handleSceneError}
-        onSceneVisible={desktopGallery ? handleSceneVisible : undefined}
+        onSceneVisible={handleSceneVisible}
+      />
+      <audio
+        ref={audioRef}
+        preload="auto"
+        onEnded={onAudioEnded}
+        onPause={onAudioPause}
+        onError={onAudioError}
+        hidden
       />
       <header className="gallery-header">
         {/* <div className="gallery-heading">
@@ -557,7 +581,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
         />
       )}
 
-      {desktopGallery && reveal?.phase === "scene" && sceneVisible && poem && (
+      {desktopGallery && reveal && sceneReady && poem && (
         <ScenePoem cardId={reveal.card.id} poem={poem} />
       )}
 
@@ -567,6 +591,7 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
           {sceneFailed && (
             <button type="button" onClick={() => {
               sceneReturnRef.current?.focus()
+              prepareAudio(reveal.card.musicPath)
               setSceneFailed(false)
               setSceneVisible(false)
               setSceneAttempt((attempt) => attempt + 1)
@@ -581,6 +606,9 @@ export default function CardGallery({ introEntering = false }: { introEntering?:
             返回牌环
             {pinchProgress !== null && <PinchProgress progress={pinchProgress} />}
           </button>
+          {sceneReady && (
+            <button type="button" className="gallery-scene-audio" onClick={onAudioControl}>{audioLabel}</button>
+          )}
         </div>
       )}
 
